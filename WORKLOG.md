@@ -3,7 +3,7 @@
 ## Current state (update at end of every session)
 - **Date:** 2026-10-11 (Gate 3 final submission day)
 - **Cloudflare:** pinned to **Stacklineops@gmail.com's Account** (`e6474e41...`). LIVE at
-  Live (workers.dev) = version **98f32e22** (NowWhat; Haiku-only Ask with $3/day cap; Journey + Groups hidden). Previously **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
+  Live (workers.dev + nowwhat.lk, www.nowwhat.lk once delegated) = version **7fc422c9**; before that **98f32e22** (NowWhat; Haiku-only Ask with $3/day cap; Journey + Groups hidden). Previously **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
   ZedPath's resources on that account (other projects must NEVER reuse these names or touch them):
   Worker `zedpath` · D1 `zedpath` (59e854ed...) · Vectorize `zedpath-ask` · AI Gateway `zedpath` · Rate-limit
   namespaces 1001/1002 · secrets GEMINI_API_KEY, PEPPER · workers.dev subdomain (shared by the account).
@@ -523,3 +523,12 @@ Praveen's walkthrough video (08:50) plus three messages ("remove the resit A/L o
   "not found" for Mahapola (English found it): cross-language retrieval is weak; next Ask task.
 - Rollback target a0e89a15 (old code + new key). Domain nowwhat.lk registered (active at register.lk, renews
   2027-11-28), not yet delegated; next: add zone to Cloudflare, nameservers at register.lk, custom domain, Email Routing.
+
+## 2026-11-28: nowwhat.lk + www.nowwhat.lk attached as custom domains (Praveen's GO); 2-minute outage, fixed
+- Praveen added the nowwhat.lk zone to the ZedPath Cloudflare account and set its nameservers at register.lk (registry
+  delegation still pending at time of writing; the custom domains switch on by themselves once it lands).
+- Deploy 835407b8 added "routes" (custom domains). INCIDENT: Wrangler then turned the workers.dev address OFF by default,
+  so the live site answered 404 for about 2 minutes. Fixed by "workers_dev": true (+ "preview_urls": false) and redeploy
+  7fc422c9; checked: workers.dev page 200, /api/health 200, /api/journey 404, title NowWhat.
+- Lesson: any change to routes/custom domains must keep "workers_dev": true; check the deploy output lists the
+  workers.dev URL. Rollback target a0e89a15.

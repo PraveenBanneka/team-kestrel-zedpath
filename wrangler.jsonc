@@ -18,6 +18,16 @@
     "run_worker_first": ["/api/*"]
   },
   "observability": { "enabled": true },
+  // 28 Nov 2026: the public address. nowwhat.lk (registered by Praveen at register.lk, nameservers on this account's
+  // Cloudflare zone) and www.nowwhat.lk serve this Worker; Cloudflare creates the DNS records and certificates.
+  // The workers.dev address stays on for the Android build and as a fallback. It must be switched on explicitly:
+  // adding "routes" makes Wrangler turn workers.dev OFF by default (live 28 Nov: the old address went 404 until this).
+  "workers_dev": true,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "nowwhat.lk", "custom_domain": true },
+    { "pattern": "www.nowwhat.lk", "custom_domain": true }
+  ],
   // Student accounts (CR-001). D1 database `zedpath`, created 2026-10-05 (APAC) after Praveen's GO.
   "d1_databases": [
     { "binding": "DB", "database_name": "zedpath", "database_id": "59e854ed-cf1b-4e32-8682-386b53a1e8ae", "migrations_dir": "migrations" }
