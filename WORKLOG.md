@@ -502,3 +502,15 @@ Praveen's walkthrough video (08:50) plus three messages ("remove the resit A/L o
 - The Cloudflare CLI session had expired; Praveen signed in again himself (whoami: Stacklineops, e6474e41...).
 - Live check: title FindMyWay, manifest name FindMyWay, new icon.svg, Ask answers "I'm Ask FindMyWay...". Rollback target 7a94ddd7.
 - Still to do: deck rename; Android rebuild (name + launcher icons); point the findmyway domain (DNS, GO-gated).
+
+## 2026-11-28: Pre-launch: Journey + Groups hidden, Ask time limits (built + committed, NOT deployed)
+- Praveen: buying a domain and going public; first hide Journey and Groups, and revive the Haiku bot.
+- Live check: /api/ask hangs (no reply in 60 s, even "hi"); validation and other endpoints answer in 0.5 s, so the stall
+  is in embedding, Vectorize or the model call. Logs not read: the Cloudflare CLI on this laptop showed the salon
+  account (rule 3: stopped, told Praveen, no Cloudflare commands run).
+- 4ce5983 shared/features.ts switch (journey/groups both off): Worker 404s their APIs (TC-156..158), app drops tabs,
+  screens, slides, follow buttons, reminder settings. Code and saved rows untouched; flip + redeploy to restore.
+- d918eea Ask time limits (ASK-056..060): embed 8 s, search 5 s, Claude 20 s, Gemini 10 s each, writing 40 s in all;
+  phone gives up at 65 s. Each expiry is logged by step name.
+- Tests 623 passed. Next: Praveen switches the CLI to the ZedPath account -> whoami -> GO -> deploy -> read the step
+  logs to find the stalled service -> fix it. Rollback target 8bebe87a.
