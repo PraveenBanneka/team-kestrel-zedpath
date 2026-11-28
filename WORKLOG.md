@@ -3,7 +3,7 @@
 ## Current state (update at end of every session)
 - **Date:** 2026-10-11 (Gate 3 final submission day)
 - **Cloudflare:** pinned to **Stacklineops@gmail.com's Account** (`e6474e41...`). LIVE at
-  Live (workers.dev) = version **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
+  Live (workers.dev) = version **98f32e22** (NowWhat; Haiku-only Ask with $3/day cap; Journey + Groups hidden). Previously **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
   ZedPath's resources on that account (other projects must NEVER reuse these names or touch them):
   Worker `zedpath` · D1 `zedpath` (59e854ed...) · Vectorize `zedpath-ask` · AI Gateway `zedpath` · Rate-limit
   namespaces 1001/1002 · secrets GEMINI_API_KEY, PEPPER · workers.dev subdomain (shared by the account).
@@ -514,3 +514,12 @@ Praveen's walkthrough video (08:50) plus three messages ("remove the resit A/L o
   phone gives up at 65 s. Each expiry is logged by step name.
 - Tests 623 passed. Next: Praveen switches the CLI to the ZedPath account -> whoami -> GO -> deploy -> read the step
   logs to find the stalled service -> fix it. Rollback target 8bebe87a.
+
+## 2026-11-28: 98f32e22 LIVE (Praveen's GO): NowWhat, Haiku-only Ask, $3/day cap, Journey + Groups hidden
+- CLI switched by Praveen to Stacklineops (whoami: e6474e41...); new Anthropic key set by Praveen (secret change = version a0e89a15).
+- Remote D1 migration 0014 (ask_quota scope SPEND) applied first, then deploy: version 98f32e22.
+- Live checks: title NowWhat; /api/journey, /api/groups, /api/me/journey, /api/blocks -> 404; /api/meta 200;
+  Ask in English: cited Haiku answer in 5.3 s. Sinhala and Tamil: replies in the right script in 3-4 s, but both said
+  "not found" for Mahapola (English found it): cross-language retrieval is weak; next Ask task.
+- Rollback target a0e89a15 (old code + new key). Domain nowwhat.lk registered (active at register.lk, renews
+  2027-11-28), not yet delegated; next: add zone to Cloudflare, nameservers at register.lk, custom domain, Email Routing.
