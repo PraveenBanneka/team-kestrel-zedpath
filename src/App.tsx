@@ -27,6 +27,9 @@ import { AskScreen, type AskTurn } from './screens/Ask.tsx';
 import { MyListScreen } from './screens/MyList.tsx';
 import { JourneyScreen, longDate, today, type JourneyOps } from './screens/Journey.tsx';
 import { GroupInfoScreen, GroupRoomScreen, GroupsScreen } from './screens/Groups.tsx';
+import { FEATURES } from '../shared/features.ts';
+/** Where a senior lands: their groups, or Ask while Groups is switched off (shared/features.ts). */
+const SENIOR_HOME = FEATURES.groups ? '/groups' : '/ask';
 import { checkNotice, type JourneyResponse } from '../shared/journey.ts';
 import { COMPARE_MAX, CompareScreen } from './screens/Compare.tsx';
 import { Tip } from './Tip.tsx';
@@ -97,7 +100,7 @@ export function App() {
   useEffect(() => { api<Meta>('/meta').then(setMeta).catch(e => setError(String(e.message))); }, []);
   useEffect(() => { api<RouteSummary[]>('/routes').then(setRoutes).catch(() => setRoutes([])); }, []);
   const [journey, setJourney] = useState<JourneyResponse | null>(null);
-  useEffect(() => { api<JourneyResponse>('/journey').then(setJourney).catch(() => {}); }, []);
+  useEffect(() => { if (FEATURES.journey) api<JourneyResponse>('/journey').then(setJourney).catch(() => {}); }, []);
   const [my, setMy] = useState<MyJourney | null>(null);
   const [jNote, setJNote] = useState<string | null>(null);
   const [prefs, setPrefsRaw] = useState<NotifyPrefs>(() => loadNotifyPrefs());
@@ -153,7 +156,7 @@ export function App() {
   // CR-006: the Journey is saved on the account. On first load, notices followed on this phone before CR-006 are copied
   // to the account once, then the phone's copy is cleared. Each change is shown at once and undone if saving fails.
   useEffect(() => {
-    if (!me) { setMy(null); return; }
+    if (!me || !FEATURES.journey) { setMy(null); return; }
     let live = true;
     fetchJourney().then(async j => {
       const local = loadJourney(), add = local.filter(r => !j.notices.some(n => n.routeId === r));
@@ -206,7 +209,7 @@ export function App() {
   if (['signup', 'login', 'recover', 'saved-code'].includes(path)) {
     const [, , freshFlag] = route.split('/');                      // /saved-code/new: just signed up (not a reset)
     const titles: Record<string, string> = { signup: t('title.signup'), login: t('title.login'), recover: t('title.recover'), 'saved-code': t('title.savedCode') };
-    const afterAuth = (fresh = false) => fetchMe().then(m => { if (m) adopt(m); go(m?.role === 'SENIOR' ? '/groups' : !fresh && loadProfile() ? '/paths' : '/about'); }).catch(() => go('/about'));
+    const afterAuth = (fresh = false) => fetchMe().then(m => { if (m) adopt(m); go(m?.role === 'SENIOR' ? SENIOR_HOME : !fresh && loadProfile() ? '/paths' : '/about'); }).catch(() => go('/about'));
     return (
       <div className="shell">
         <header className="app-bar">
@@ -218,7 +221,7 @@ export function App() {
             : <div className="card"><p className="subtitle">{t('auth.codeGone')}</p></div>)
           : <AuthScreen mode={path as 'signup' | 'login' | 'recover'} profile={profile} extras={extras} go={go}
               onSignedUp={(username, code) => { setMe({ username, role: 'STUDENT', senior: null, contact: null, avatar: null }); setPendingSync(false); setRecovery({ username, code }); setOnboarded(); setOnb(true); go(path === 'signup' ? '/saved-code/new' : '/saved-code'); }}
-              onLoggedIn={m => { adopt(m); setOnboarded(); setOnb(true); go(m.role === 'SENIOR' ? '/groups' : m.profile || loadProfile() ? '/paths' : '/about'); }} />}
+              onLoggedIn={m => { adopt(m); setOnboarded(); setOnb(true); go(m.role === 'SENIOR' ? SENIOR_HOME : m.profile || loadProfile() ? '/paths' : '/about'); }} />}
         </Page></main>
       </div>);
   }
@@ -244,7 +247,7 @@ export function App() {
     onDemo={() => demoLogin().then(m => { adopt(m); setOnboarded(); setOnb(true); go('/paths'); })} /></main></div>;
   if (!onboarded && path === 'intro') return <div className="shell"><main><Intro onDone={finishIntro} /></main></div>;
   const SENIOR_OK = ['groups', 'group', 'ask', 'me', 'journey', 'alerts'];
-  if (!profile && me?.role === 'SENIOR' && !SENIOR_OK.includes(path)) { go('/groups'); return null; }
+  if (!profile && me?.role === 'SENIOR' && !SENIOR_OK.includes(path)) { go(SENIOR_HOME); return null; }
   if ((!profile && me?.role !== 'SENIOR') || path === 'about') return (
     <div className="shell">
       <header className="app-bar">
@@ -263,28 +266,31 @@ export function App() {
   else if (path === 'compare' && profile) { tab = 'list'; back = true; title = t('title.compare'); screen = <CompareScreen codes={compare} setCodes={setCompare} profile={profile} results={results} list={list} go={go} />; }
   else if (path === 'apply' && profile) { tab = 'list'; back = true; title = t('title.apply'); screen = <ApplyScreen profile={profile} meta={meta} contact={me?.contact ?? null} list={list} results={results} go={go} />; }
   else if (path === 'list') { tab = 'list'; title = t('title.list'); screen = <MyListScreen list={list} setList={setList} results={results} go={go} setCompare={setCompare} />; }
-  else if (path === 'journey' || path === 'alerts') { tab = 'journey'; title = t('title.journey');
+  else if (FEATURES.journey && (path === 'journey' || path === 'alerts')) { tab = 'journey'; title = t('title.journey');
     screen = <JourneyScreen tab={path === 'alerts' || arg === 'open' ? 'open' : 'steps'} data={journey} ops={ops} list={list} compare={compare} profile={profile}
       results={results} prefs={prefs} dob={me?.contact?.birthDate ?? null} unread={unread} go={go} />; }
-  else if (path === 'groups') { tab = 'groups'; title = t('title.groups'); screen = <GroupsScreen loggedIn={!!me} list={list} results={results} go={go} />; }
-  else if (path === 'group' && arg && sub === 'info' && me) { tab = 'groups'; back = true; title = t('gi.info'); screen = <GroupInfoScreen id={Number(arg)} username={me.username} go={go} />; }
-  else if (path === 'group' && arg && me) { tab = 'groups'; back = true; title = t('title.group'); screen = <GroupRoomScreen id={Number(arg)} username={me.username} go={go} />; }
+  else if (FEATURES.groups && path === 'groups') { tab = 'groups'; title = t('title.groups'); screen = <GroupsScreen loggedIn={!!me} list={list} results={results} go={go} />; }
+  else if (FEATURES.groups && path === 'group' && arg && sub === 'info' && me) { tab = 'groups'; back = true; title = t('gi.info'); screen = <GroupInfoScreen id={Number(arg)} username={me.username} go={go} />; }
+  else if (FEATURES.groups && path === 'group' && arg && me) { tab = 'groups'; back = true; title = t('title.group'); screen = <GroupRoomScreen id={Number(arg)} username={me.username} go={go} />; }
   else if (path === 'course' && arg && profile) { tab = 'paths'; back = true; title = t('title.course'); screen = <DegreeDetails uniCode={arg} profile={profile} results={results} go={go} list={list} setList={setList} compare={compare} setCompare={setCompare}
-    following={!!my?.courses.some(c => c.uniCode === arg)} onFollow={me ? on => ops.followCourse(arg, on) : null} />; }
+    following={!!my?.courses.some(c => c.uniCode === arg)} onFollow={me && FEATURES.journey ? on => ops.followCourse(arg, on) : null} />; }
   else if (path === 'ask') { tab = 'ask'; title = t('title.ask'); screen = <AskScreen profile={profile} extras={extras} turns={askTurns} setTurns={setAskTurns}
     initialQuestion={arg ? decodeURIComponent(arg) : null} onConsumedInitial={() => history.replaceState(null, '', '#/ask')}
     ctx={{ results, list, setList, compare, setCompare, saved, setSaved, go }} />; }
   else if (path === 'hidden') { back = true; title = t('title.hidden'); screen = <Hidden results={results} />; }
   else if (path === 'goal' && profile) { tab = 'paths'; back = true; title = t('title.goal'); screen = <GoalScreen id={arg ?? null} results={results} routes={routes} go={go} />; }
   else if (path === 'routes' && arg) { back = true; title = t('title.routes'); screen = <RouteList group={arg as RouteSummary['group']} routes={routes} go={go} query={routeQuery} setQuery={setRouteQuery} />; }
-  else if (path === 'route' && arg) { back = true; title = t('title.route'); screen = <RouteDetail id={arg} routes={routes} following={saved.includes(arg)} onFollow={me ? on => ops.followNotice(arg, on) : null} go={go} />; }
+  else if (path === 'route' && arg) { back = true; title = t('title.route'); screen = <RouteDetail id={arg} routes={routes} following={saved.includes(arg)} onFollow={me && FEATURES.journey ? on => ops.followNotice(arg, on) : null} go={go} />; }
   else if (path === 'me') { tab = null; back = true; title = t('title.me'); screen = <Me profile={profile} meta={meta} extras={extras} go={go} onClear={onClear} account={account} lang={lang} setLang={changeLang} prefs={prefs} setPrefs={setPrefs}
     avatar={me?.avatar ?? null} setAvatar={me ? a => saveAvatar(a).then(adopt) : null} />; }
-  else if (!profile) { tab = 'groups'; title = t('title.groups'); screen = <GroupsScreen loggedIn={!!me} list={list} results={results} go={go} />; }
+  else if (!profile && FEATURES.groups) { tab = 'groups'; title = t('title.groups'); screen = <GroupsScreen loggedIn={!!me} list={list} results={results} go={go} />; }
+  else if (!profile) { go(SENIOR_HOME); return null; }   // a senior with no results, while Groups is off
   else screen = <YourPaths meta={meta} profile={profile} extras={extras} results={results} routes={routes} error={error} go={go} listCount={list.length} />;
 
-  const NAV: [NonNullable<typeof tab>, string, LucideIcon, string][] = [['paths', t('nav.paths'), MapIcon, '#/paths'], ['list', t('nav.list'), ListOrdered, '#/list'],
-    ['journey', t('nav.journey'), CalendarDays, '#/journey'], ['groups', t('nav.groups'), Users, '#/groups'], ['ask', t('nav.ask'), Sparkles, '#/ask']];
+  type NavItem = [NonNullable<typeof tab>, string, LucideIcon, string];
+  const NAV = ([['paths', t('nav.paths'), MapIcon, '#/paths'], ['list', t('nav.list'), ListOrdered, '#/list'],
+    ['journey', t('nav.journey'), CalendarDays, '#/journey'], ['groups', t('nav.groups'), Users, '#/groups'], ['ask', t('nav.ask'), Sparkles, '#/ask']] as NavItem[])
+    .filter(([key]) => (key !== 'journey' || FEATURES.journey) && (key !== 'groups' || FEATURES.groups));   // shared/features.ts
   return (
     <div className={`shell has-nav ${navOpen ? 'nav-open' : 'nav-closed'}`}>
       <header className="app-bar">
@@ -883,7 +889,7 @@ function Me({ profile, meta, extras, go, onClear, account, lang, setLang, prefs,
       {install.canInstall ? <button className="btn tonal" onClick={install.prompt}><Download size={18} aria-hidden="true" />{t('paths.install')}</button>
         : <p className="helper">{install.installed ? t('me.installed') : t('me.howInstall')}</p>}
       <p className="section-label">{t('ns.label')}</p>
-      <NotificationSettings prefs={prefs} setPrefs={setPrefs} />
+      {FEATURES.journey && <NotificationSettings prefs={prefs} setPrefs={setPrefs} />}{/* deadline reminders belong to the Journey */}
       <p className="section-label">{t('me.privacy')}</p>
       <p className="body-m muted" style={{ margin: 0 }}>{account.username ? t('me.privAccount') : t('me.privLocal')}</p>
       <button className="btn text" style={{ alignSelf: 'flex-start', color: 'var(--danger)' }} onClick={onClear}><Trash2 size={18} aria-hidden="true" />

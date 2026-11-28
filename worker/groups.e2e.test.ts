@@ -8,13 +8,17 @@
 // see tools/e2e/results/groups.md. When the filter is tightened, flip them to plain it().
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
 import { GROUP_RULE_COUNT, GROUP_RULES_VERSION, MESSAGE_MAX, POPULAR_COURSES, cleanMessage, type GroupSummary, type GroupsResponse } from '../shared/groups.ts';
 import { SAMPLE_KEYS, sampleKey, samplesFor } from '../shared/group-samples.ts';
 import type { ProfileInput } from '../shared/api.ts';
 import { CONSENT_VERSION } from '../shared/contact.ts';
+// These tests exercise Journey / Groups, which are switched off for users (shared/features.ts): switch them on here.
+vi.mock('../shared/features.ts', async () => ({ ...(await vi.importActual<typeof import('../shared/features.ts')>('../shared/features.ts')),
+  FEATURES: { journey: true, groups: true } }));
+
 
 const root = new URL('../', import.meta.url);
 const read = (p: string) => readFileSync(new URL(p, root), 'utf8');

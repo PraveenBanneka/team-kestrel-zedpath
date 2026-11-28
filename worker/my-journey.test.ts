@@ -4,13 +4,17 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
 import { todayLk } from './my-journey.ts';
 import { CONSENT_VERSION } from '../shared/contact.ts';
 import { JOURNEY_STEP_IDS, stepWindow, noticeTickable, type MyJourney } from '../shared/journey.ts';
 import type { MeResponse } from '../shared/account.ts';
+// These tests exercise Journey / Groups, which are switched off for users (shared/features.ts): switch them on here.
+vi.mock('../shared/features.ts', async () => ({ ...(await vi.importActual<typeof import('../shared/features.ts')>('../shared/features.ts')),
+  FEATURES: { journey: true, groups: true } }));
+
 
 const CONTACT = { fullName: 'Test Student', email: 'student@example.com', mobile: '0712345678', birthDate: '2006-05-01' };
 const PROFILE = { stream: 'PHYS', district: 'KUR', zE4: 14200, al: { CMATH: 'B', PHY: 'C', CHEM: 'C' } };

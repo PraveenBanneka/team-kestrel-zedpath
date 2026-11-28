@@ -11,6 +11,7 @@ import { matches } from '../../shared/search.ts';
 import { nameOf } from '../../shared/describe.ts';
 import { INTERESTS, type Achievement, type Extras, type Level, type Place } from '../storage.ts';
 import { LANGS, getLang, t, type Key, type Lang } from '../i18n/index.ts';
+import { FEATURES } from '../../shared/features.ts';
 const tr = t;
 
 export function Logo({ size = 72 }: { size?: number }) {
@@ -60,11 +61,13 @@ export function Welcome({ onStart, onLogin, onDemo, setLang }: { onStart: () => 
 // Seven slides (Praveen 2026-10-14: "4 more screens and better graphics"): each shows a small animated scene of the
 // real app. Numbers in the scenes are illustrations and carry an "Example" tag (trust rule: sample data is labelled).
 // Swipe or tap Next; Skip leaves at any time; reduced motion shows the scenes without animation.
-const SLIDES = [
+const ALL_SLIDES = [
   { n: 1, art: 'paths' }, { n: 2, art: 'bands' }, { n: 3, art: 'source' }, { n: 4, art: 'list' },
   { n: 5, art: 'ask' }, { n: 6, art: 'journey' }, { n: 7, art: 'groups' },
 ] as const;
-type Art = typeof SLIDES[number]['art'];
+type Art = typeof ALL_SLIDES[number]['art'];
+/** Slides for switched-off parts are left out (shared/features.ts), so the intro never shows what the app cannot open. */
+export const SLIDES = ALL_SLIDES.filter(s => (s.art !== 'journey' || FEATURES.journey) && (s.art !== 'groups' || FEATURES.groups));
 
 function Example() { return <span className="scene-tag">{t('intro.art.example')}</span>; }
 

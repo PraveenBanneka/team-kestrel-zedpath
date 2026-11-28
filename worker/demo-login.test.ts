@@ -2,7 +2,7 @@
 // migrations (0011). Covers: the schema rules, isolation between visitors, the 24-hour clean-up, the read-only rules in
 // groups (no creating groups, no reports, no posts), cross-site refusal, and that real accounts are untouched.
 import { createHash } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
 import { CONSENT_VERSION } from '../shared/contact.ts';
@@ -10,6 +10,10 @@ import { DEMO_CONTACT, DEMO_PROFILE } from '../shared/demo-data.ts';
 import { GROUP_RULES_VERSION } from '../shared/groups.ts';
 import type { MeResponse } from '../shared/account.ts';
 import type { MyJourney } from '../shared/journey.ts';
+// These tests exercise Journey / Groups, which are switched off for users (shared/features.ts): switch them on here.
+vi.mock('../shared/features.ts', async () => ({ ...(await vi.importActual<typeof import('../shared/features.ts')>('../shared/features.ts')),
+  FEATURES: { journey: true, groups: true } }));
+
 
 const key = (s: string) => createHash('sha256').update(s).digest('hex');
 let env: Env, raw: ReturnType<typeof createTestD1>['raw'], liveHeaders: Headers | null;

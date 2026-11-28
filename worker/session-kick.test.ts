@@ -2,12 +2,16 @@
 // The Worker tells each room to close the right sockets: one device on logout, every device on logout-all and recovery,
 // and the left group's sockets on leave. Also: Ask's own Origin checks refuse "null" with 403 instead of crashing.
 import { createHash } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
 import { CONSENT_VERSION } from '../shared/contact.ts';
 import { DEMO_CONTACT, DEMO_PROFILE } from '../shared/demo-data.ts';
 import { GROUP_RULES_VERSION } from '../shared/groups.ts';
+// These tests exercise Journey / Groups, which are switched off for users (shared/features.ts): switch them on here.
+vi.mock('../shared/features.ts', async () => ({ ...(await vi.importActual<typeof import('../shared/features.ts')>('../shared/features.ts')),
+  FEATURES: { journey: true, groups: true } }));
+
 
 const key = (s: string) => createHash('sha256').update(s).digest('hex');
 let env: Env, calls: { room: string; path: string; body: { accountId?: number; session?: string } | null; headers: Headers }[];

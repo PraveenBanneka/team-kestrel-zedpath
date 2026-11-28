@@ -1,6 +1,7 @@
 // FindMyWay API Worker (Hono). Only /api/* reaches this Worker; all pages are free static assets (NFR-012).
 // Student requests are answered from the bundled rulebook: no database reads, a few milliseconds of CPU (NFR-005).
 import { Hono } from 'hono';
+import { FEATURES, FEATURE_PATHS, type Feature } from '../shared/features.ts';
 import type { Meta, OfferingDetail, ResultsResponse, OfferingSummary, HiddenOffering, ApiError, RouteSummary } from '../shared/api.ts';
 import type { Band } from '../shared/banding.ts';
 import { describe } from '../shared/describe.ts';
@@ -43,6 +44,12 @@ function groupName(code: string, label: string | null): string {
 }
 
 const app = new Hono<{ Bindings: Env }>().basePath('/api');
+
+// Switched-off parts (shared/features.ts) answer 404 here, before any of their handlers or account checks run, so hiding
+// them in the app is never the only guard. Registered first: Hono runs middleware in the order it was added.
+for (const f of Object.keys(FEATURES) as Feature[])
+  for (const p of FEATURE_PATHS[f])
+    app.use(p, async (c, next) => FEATURES[f] ? next() : c.json({ error: 'Not found' } satisfies ApiError, 404));
 
 // Cached answers must change the moment the data or the API changes: the ETag is the rulebook build, and clients
 // revalidate every time (304 when unchanged), so a deploy can never leave a phone holding an old response shape.

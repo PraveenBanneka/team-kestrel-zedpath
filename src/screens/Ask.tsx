@@ -18,6 +18,7 @@ import { askZedPath, sendFeedback } from '../ask.ts';
 import { layoutAnswer } from '../../shared/answer.ts';
 import { getLang, t, type Key } from '../i18n/index.ts';
 import { longDate } from './Journey.tsx';
+import { FEATURES } from '../../shared/features.ts';
 import { askSuggestions } from '../ask-suggest.ts';
 import { currentStep, THINKING_LONG_MS, thinkingSteps } from '../ask-thinking.ts';
 
@@ -64,7 +65,8 @@ function ActionRow({ a, ctx }: { a: AskAction; ctx: AskContext }) {
     return (
       <div className="ask-action">
         <span className="grow"><span className="t" lang="en">{a.title}</span><span className="s">{t('al.closes', { d: longDate(a.closesOn) })}</span></span>
-        {added ? <button className="btn tonal small" onClick={() => ctx.go('/journey')}><Check size={16} aria-hidden="true" />{t('al.inJourney')}</button>
+        {!FEATURES.journey ? <button className="btn tonal small" onClick={() => ctx.go(`/route/${a.routeId}`)}>{t('routes.open')}</button>
+          : added ? <button className="btn tonal small" onClick={() => ctx.go('/journey')}><Check size={16} aria-hidden="true" />{t('al.inJourney')}</button>
           : <button className="btn tonal small" onClick={() => ctx.setSaved([...ctx.saved, a.routeId])}><CalendarPlus size={16} aria-hidden="true" />{t('ask.toJourney')}</button>}
       </div>);
   }

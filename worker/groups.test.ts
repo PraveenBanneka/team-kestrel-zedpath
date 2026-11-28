@@ -2,7 +2,7 @@
 // worker/account.ts), end to end on the real migrations. The GroupRoom Durable Object is replaced by a recorder, so
 // these tests check what the Worker asks the room to do (hide, purge) without a Workers runtime.
 import { createHash } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
 import type { MeResponse } from '../shared/account.ts';
@@ -10,6 +10,10 @@ import { GROUP_RULES_VERSION, PATH_GROUPS, POPULAR_COURSES, type GroupSummary, t
 import { sampleKey, samplesFor } from '../shared/group-samples.ts';
 import type { ProfileInput } from '../shared/api.ts';
 import { CONSENT_VERSION } from '../shared/contact.ts';
+// These tests exercise Journey / Groups, which are switched off for users (shared/features.ts): switch them on here.
+vi.mock('../shared/features.ts', async () => ({ ...(await vi.importActual<typeof import('../shared/features.ts')>('../shared/features.ts')),
+  FEATURES: { journey: true, groups: true } }));
+
 const CONTACT = { fullName: 'Test Student', email: 'student@example.com', mobile: '0712345678', birthDate: '2006-05-01' };
 
 const key = (s: string) => createHash('sha256').update(s).digest('hex');
