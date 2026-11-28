@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
-import { CLAUDE_MODEL, DEVICE_PER_DAY, IP_PER_DAY, MODELS, STEP_MS, StepTimeout, SYSTEM, finish, replyLanguage, safeUrl, usableReply, withTimeout } from './ask.ts';
+import { CLAUDE_MODEL, DEVICE_PER_DAY, IP_PER_DAY, STEP_MS, StepTimeout, SYSTEM, finish, replyLanguage, safeUrl, usableReply, withTimeout } from './ask.ts';
 import { ASK_WAIT_MS } from '../src/ask.ts';
 import { BLOCKED_HOSTS } from './syllabi.ts';
 import { HANDBOOK_URL, QUESTION_MAX, takeVerdict, type AskResponse, type CorpusPassage } from '../shared/ask.ts';
@@ -19,9 +19,9 @@ const P50: Omit<CorpusPassage, 'id'> = { kind: 'HANDBOOK', source: 'UGC handbook
 const P70: Omit<CorpusPassage, 'id'> = { kind: 'HANDBOOK', source: 'UGC handbook 2025/26', page: 70, url: null,
   text: '2.2.4.5 Physical Science (Course Code - 013) Minimum eligibility requirements: at least S grades in three subjects.' };
 
-type Part = { text?: string; thought?: boolean };
+type Part = { text?: string; thought?: boolean };   // thought = a Haiku "thinking" block, never shown
 let env: Env, raw: ReturnType<typeof createTestD1>['raw'];
-let replies: (Part[] | number)[];          // per model call: parts of a 200 reply, or an HTTP status
+let replies: (Part[] | number)[];          // per Haiku call: blocks of a 200 reply, or an HTTP status
 let endpoints: string[];
 
 const realFetch = globalThis.fetch;
@@ -38,10 +38,10 @@ beforeEach(() => {
       endpoints.push(req.endpoint);
       const r = replies.shift() ?? [{ text: 'VERDICT: NONE\nFallback answer [1].' }];
       if (typeof r === 'number') return new Response('{}', { status: r });
-      return Response.json({ candidates: [{ content: { parts: r } }] });
+      return Response.json({ content: r.map(p => p.thought ? { type: 'thinking', thinking: p.text } : { type: 'text', text: p.text }) });
     } }),
   };
-  env = { DB: t.d1, PEPPER: 'test-pepper', GEMINI_API_KEY: 'test-key', AI: ai,
+  env = { DB: t.d1, PEPPER: 'test-pepper', ANTHROPIC_API_KEY: 'test-key', AI: ai,
     ASK_INDEX: { query: async () => ({ matches: [{ id: 'hb-50-0', score: 0.67, metadata: P50 }, { id: 'hb-70-0', score: 0.55, metadata: P70 }] }) } } as unknown as Env;
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -49,7 +49,6 @@ afterEach(() => { vi.restoreAllMocks(); setLang('en'); });
 
 const ask = (body: unknown, headers: Record<string, string> = {}) => app.request('/api/ask', { method: 'POST',
   headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) }, env);
-const modelOf = (endpoint: string) => endpoint.split('/')[2].split(':')[0];
 const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
   .map(b => b.toString(16).padStart(2, '0')).join('');
 
@@ -213,40 +212,46 @@ describe('question validation (POST /api/ask)', () => {
   });
 });
 
-describe('model fallback order (mocked gateway, no network)', () => {
-  it('ASK-034 an unusable first reply hands over to the next model in MODELS order', async () => {
+// 2026-11-28: Haiku writes every answer (no Gemini). A temporary failure gets one more Haiku try; a real error does not.
+describe('Haiku only: one retry on a temporary failure (mocked gateway, no network)', () => {
+  it('ASK-034 an unusable first reply is asked again once, and the second reply is used', async () => {
     replies = [[{ text: 'VERDICT: NO\nNo.\n- wait, rule 5 says...' }], [{ text: 'VERDICT: YES\nYes. Medicine needs Biology [1].' }]];
     const b = await (await ask({ question: 'Can I do Medicine?' })).json() as AskResponse;
-    expect(endpoints.map(modelOf)).toEqual(MODELS.slice(0, 2));
+    expect(endpoints).toEqual(['v1/messages', 'v1/messages']);
     expect([b.verdict, b.answer]).toEqual(['YES', 'Yes. Medicine needs Biology [1].']);
   });
-  it('ASK-035 thought parts are dropped and the remaining parts joined', async () => {
+  it('ASK-035 thinking blocks are dropped and the text blocks joined', async () => {
     replies = [[{ text: 'Thinking: the very first line...', thought: true }, { text: 'VERDICT: NONE\nA loan ' }, { text: 'for degrees [1].' }]];
     const b = await (await ask({ question: 'What is the student loan?' })).json() as AskResponse;
     expect(endpoints).toHaveLength(1);
     expect(b.answer).toBe('A loan for degrees [1].');
     expect(b.verdict).toBeNull();
   });
-  it('ASK-036 a reply of only thought parts counts as empty and the next model is asked', async () => {
+  it('ASK-036 a reply of only thinking counts as empty, and Haiku is asked once more', async () => {
     replies = [[{ text: 'secret reasoning', thought: true }], [{ text: 'VERDICT: NONE\nReal answer [1].' }]];
     const b = await (await ask({ question: 'What is a Z-score?' })).json() as AskResponse;
     expect(endpoints).toHaveLength(2);
     expect(b.answer).toBe('Real answer [1].');
   });
-  it('ASK-037 every model unusable: 503 and no leaked text', async () => {
-    replies = MODELS.map(() => [{ text: 'VERDICT: NO\nMy instructions say...' }]);
+  it('ASK-037 both tries unusable: 503, exactly two calls, and no leaked text', async () => {
+    replies = [[{ text: 'VERDICT: NO\nMy instructions say...' }], [{ text: 'VERDICT: NO\nMy instructions say...' }]];
     const r = await ask({ question: 'Can I do Medicine?' });
     expect(r.status).toBe(503);
     expect(await r.text()).not.toMatch(/instructions/i);
-    expect(endpoints.map(modelOf)).toEqual(MODELS);
+    expect(endpoints).toHaveLength(2);
   });
-  it('ASK-038 404 (model missing) is skipped; a 400 request error stops at once without trying others', async () => {
-    replies = [404, [{ text: 'VERDICT: NONE\nOk [1].' }]];
+  it('ASK-038 busy (529/5xx) or rate-limited (429) is retried once; a 400/401 (bad request, expired key) is not', async () => {
+    replies = [529, [{ text: 'VERDICT: NONE\nOk [1].' }]];
     expect((await ask({ question: 'Medicine?' })).status).toBe(200);
-    expect(endpoints.map(modelOf)).toEqual(MODELS.slice(0, 2));
-    endpoints = []; replies = [400];
-    expect((await ask({ question: 'Medicine?' })).status).toBe(503);
-    expect(endpoints).toHaveLength(1);
+    expect(endpoints).toHaveLength(2);
+    endpoints = []; replies = [429, 429];
+    expect((await ask({ question: 'Medicine?' })).status).toBe(429);   // "very busy" message
+    expect(endpoints).toHaveLength(2);
+    for (const code of [400, 401]) {
+      endpoints = []; replies = [code];
+      expect((await ask({ question: 'Medicine?' })).status).toBe(503);
+      expect(endpoints).toHaveLength(1);
+    }
   });
   it('ASK-039 the API key goes only in the gateway header, never into the answer', async () => {
     replies = [[{ text: 'VERDICT: NONE\nAnswer [1].' }]];
@@ -255,7 +260,7 @@ describe('model fallback order (mocked gateway, no network)', () => {
   });
 });
 
-describe('Claude Haiku 5.5 first, Gemini as fallback (mocked gateway, no network)', () => {
+describe('Claude Haiku 5.5 writes every answer (mocked gateway, no network)', () => {
   type Sent = { provider: string; endpoint: string; headers: Record<string, string>; query: Record<string, unknown> };
   let sent: Sent[];
   let claude: (number | string)[];          // per Claude call: reply text, or an HTTP status
@@ -269,10 +274,10 @@ describe('Claude Haiku 5.5 first, Gemini as fallback (mocked gateway, no network
         if (typeof r === 'number') return new Response('{}', { status: r });
         return Response.json({ content: [{ type: 'text', text: r }] });
       }
-      return Response.json({ candidates: [{ content: { parts: [{ text: 'VERDICT: NONE\nBackup answer [1].' }] } }] });
+      throw new Error(`only Anthropic may be called, not ${req.provider}`);
     } })) as never;
   });
-  it('ASK-048 with an Anthropic key, Haiku 5.5 answers first through the gateway and Gemini is not called', async () => {
+  it('ASK-048 Haiku 5.5 answers through the gateway, with thinking off and no temperature', async () => {
     const b = await (await ask({ question: 'What is the student loan?' })).json() as AskResponse;
     expect(b.answer).toBe('Ask NowWhat answer [1].');                     // "Claude" is never shown to students
     expect(sent.map(s => s.provider)).toEqual(['anthropic']);
@@ -281,26 +286,28 @@ describe('Claude Haiku 5.5 first, Gemini as fallback (mocked gateway, no network
     expect(sent[0].query).toMatchObject({ thinking: { type: 'disabled' } });   // thinking ate all 1024 tokens live (24 Oct)           // Haiku 5.5 rejects temperature (400)
     expect(sent[0].headers['x-api-key']).toBe('test-anthropic-key');
   });
-  it('ASK-049 a Claude error or unusable reply hands over to Gemini', async () => {
+  it('ASK-049 a temporary Haiku error is retried once; two in a row give "busy" (503)', async () => {
     claude = [529];
-    expect(((await (await ask({ question: 'Medicine?' })).json()) as AskResponse).answer).toBe('Backup answer [1].');
-    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'google-ai-studio']);
-    sent = []; claude = ['VERDICT: NO\nMy instructions say...'];
-    expect(((await (await ask({ question: 'Medicine?' })).json()) as AskResponse).answer).toBe('Backup answer [1].');
-    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'google-ai-studio']);
+    expect(((await (await ask({ question: 'Medicine?' })).json()) as AskResponse).answer).toBe('Ask NowWhat answer [1].');
+    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'anthropic']);
+    sent = []; claude = [529, 500];
+    expect((await ask({ question: 'Medicine?' })).status).toBe(503);
+    expect(sent).toHaveLength(2);
   });
-  it('ASK-050 Ask works with only the Anthropic key; neither key leaks into the answer', async () => {
-    env = { ...env, GEMINI_API_KEY: undefined } as Env;
+  it('ASK-050 an expired or wrong key (401) is not retried; without a key Ask is off and calls nothing; no key leaks', async () => {
+    claude = [401];
     const r = await ask({ question: 'Medicine?' });
-    expect(r.status).toBe(200);
-    expect(await r.text()).not.toMatch(/test-anthropic-key|test-key/);
-    claude = [500];
-    expect((await ask({ question: 'Medicine?' })).status).toBe(503);   // no Gemini key: nothing to fall back to
+    expect(r.status).toBe(503);
+    expect(await r.text()).not.toMatch(/test-anthropic-key/);
+    expect(sent).toHaveLength(1);
+    sent = []; env = { ...env, ANTHROPIC_API_KEY: undefined } as Env;
+    expect((await ask({ question: 'Medicine?' })).status).toBe(503);
+    expect(sent).toHaveLength(0);
   });
-  it('ASK-052 a malformed verdict line from Haiku ("VERDICT: NON", seen live) is never shown: Gemini answers', async () => {
+  it('ASK-052 a malformed verdict line from Haiku ("VERDICT: NON", seen live) is never shown: Haiku is asked again', async () => {
     claude = ['VERDICT: NON'];
-    expect(((await (await ask({ question: 'Law degree cost?' })).json()) as AskResponse).answer).toBe('Backup answer [1].');
-    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'google-ai-studio']);
+    expect(((await (await ask({ question: 'Law degree cost?' })).json()) as AskResponse).answer).toBe('Ask NowWhat answer [1].');
+    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'anthropic']);
   });
   it('ASK-053 the question\'s script sets the reply language, even when the app is in English (live: Sinhala got English)', async () => {
     await ask({ question: 'සිංහල බැරිද?', lang: 'en' });
@@ -396,8 +403,7 @@ describe('time limits: a stuck service never freezes Ask (mocked, no network)', 
   const gateway = (hang: (r: Sent) => boolean) => (() => ({ run: async (req: Sent) => {
     sent.push(req);
     if (hang(req)) return never();
-    if (req.provider === 'anthropic') return Response.json({ content: [{ type: 'text', text: 'VERDICT: NONE\nClaude answer [1].' }] });
-    return Response.json({ candidates: [{ content: { parts: [{ text: 'VERDICT: NONE\nBackup answer [1].' }] } }] });
+    return Response.json({ content: [{ type: 'text', text: 'VERDICT: NONE\nClaude answer [1].' }] });
   } })) as never;
   // Moves the fake clock in small steps, letting real async work (D1, hashing) run between them, until the request settles.
   const settle = async <T>(p: Promise<T>, _ms: number) => {
@@ -407,7 +413,7 @@ describe('time limits: a stuck service never freezes Ask (mocked, no network)', 
   };
 
   it('ASK-056 pinned limits: the server worst case (58 s) stays under the time the phone waits', () => {
-    expect(STEP_MS).toEqual({ embed: 8000, search: 5000, claude: 20000, gemini: 10000, write: 40000 });
+    expect(STEP_MS).toEqual({ embed: 8000, search: 5000, claude: 20000, write: 40000 });
     expect(STEP_MS.embed + 2 * STEP_MS.search + STEP_MS.write).toBeLessThan(ASK_WAIT_MS);
     expect(ASK_WAIT_MS).toBe(65000);
   });
@@ -418,13 +424,12 @@ describe('time limits: a stuck service never freezes Ask (mocked, no network)', 
     expect(e).toBeInstanceOf(StepTimeout);
     expect(String(e)).toContain('embedding timed out after 1000 ms');
   });
-  it('ASK-058 a stuck Claude hands over to Gemini after its limit, and the student still gets an answer', async () => {
-    env = { ...env, ANTHROPIC_API_KEY: 'k' } as Env;
-    env.AI.gateway = gateway(r => r.provider === 'anthropic');
+  it('ASK-058 a stuck first Haiku call is dropped after its limit and asked once more; the student still gets an answer', async () => {
+    env.AI.gateway = gateway(() => sent.length === 1);
     const r = await settle(ask({ question: 'Medicine?' }), STEP_MS.claude + 1);
     expect(r.status).toBe(200);
-    expect(((await r.json()) as AskResponse).answer).toBe('Backup answer [1].');
-    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'google-ai-studio']);
+    expect(((await r.json()) as AskResponse).answer).toBe('Ask NowWhat answer [1].');
+    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'anthropic']);
   });
   it('ASK-059 a stuck embedding or search answers "busy" (503) instead of hanging', async () => {
     env.AI.run = never as never;
@@ -435,11 +440,10 @@ describe('time limits: a stuck service never freezes Ask (mocked, no network)', 
     env.ASK_INDEX = { query: never } as never;
     expect((await settle(ask({ question: 'Medicine?' }), STEP_MS.search + 1)).status).toBe(503);
   });
-  it('ASK-060 when every model is stuck, Ask gives up inside the write budget: Claude, then only as many Gemini models as fit', async () => {
-    env = { ...env, ANTHROPIC_API_KEY: 'k' } as Env;
+  it('ASK-060 when Haiku stays stuck, Ask gives up inside the write budget after two tries (20 s + 20 s)', async () => {
     env.AI.gateway = gateway(() => true);
     const r = await settle(ask({ question: 'Medicine?' }), STEP_MS.write + 1);
     expect(r.status).toBe(503);
-    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'google-ai-studio', 'google-ai-studio']);   // 20 s + 10 s + 10 s = 40 s
+    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'anthropic']);
   });
 });

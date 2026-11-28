@@ -17,7 +17,7 @@ const STUDENT = { stream: 'PHYS', district: 'KUR', zE4: 14821, al: { CMATH: 'B',
 let env: Env, raw: ReturnType<typeof createTestD1>['raw'];
 let matches: { id: string; score: number; metadata: Record<string, unknown> }[];
 let modelReply: { status: number; text?: string };
-let sentToModel: { endpoint: string; body: { contents: { parts: { text: string }[] }[]; systemInstruction: { parts: { text: string }[] } } }[];
+let sentToModel: { endpoint: string; body: { system: string; messages: { role: string; content: string }[] } }[];
 
 beforeEach(() => {
   const t = createTestD1(); raw = t.raw;
@@ -29,10 +29,10 @@ beforeEach(() => {
     gateway: () => ({ run: async (req: { endpoint: string; query: never }) => {
       sentToModel.push({ endpoint: req.endpoint, body: req.query });
       if (modelReply.status !== 200) return new Response('{}', { status: modelReply.status });
-      return Response.json({ candidates: [{ content: { parts: [{ text: modelReply.text }] } }] });
+      return Response.json({ content: [{ type: 'text', text: modelReply.text }] });
     } }),
   };
-  env = { DB: t.d1, PEPPER: 'test-pepper', GEMINI_API_KEY: 'test-key', AI: ai,
+  env = { DB: t.d1, PEPPER: 'test-pepper', ANTHROPIC_API_KEY: 'test-key', AI: ai,
     ASK_INDEX: { query: async () => ({ matches }) } } as unknown as Env;
 });
 
@@ -41,7 +41,7 @@ const ask = (body: unknown, headers: Record<string, string> = {}) => app.request
 
 describe('Ask NowWhat', () => {
   it('is switched off (503) until every piece exists, and nothing else breaks', async () => {
-    env = { ...env, GEMINI_API_KEY: undefined } as Env;
+    env = { ...env, ANTHROPIC_API_KEY: undefined } as Env;
     expect((await ask({ question: 'What is needed for Medicine?' })).status).toBe(503);
   });
 
@@ -65,10 +65,10 @@ describe('Ask NowWhat', () => {
     modelReply.text = 'I am Gemini, trained by Google. Medicine needs three science subjects [1][2].';
     const b = await (await ask({ question: 'Medicine requirements?' })).json() as AskResponse;
     const sent = sentToModel[0];
-    expect(sent.endpoint).toMatch(/^v1beta\/models\/[a-z0-9.-]+:generateContent$/);
-    expect(sent.body.systemInstruction.parts[0].text).toContain('Use ONLY the numbered sources');
-    expect(sent.body.contents[0].parts[0].text).toContain('page 50');
-    expect(sent.body.contents[0].parts[0].text).not.toContain('Unrelated page about fees');   // below the threshold
+    expect(sent.endpoint).toBe('v1/messages');
+    expect(sent.body.system).toContain('Use ONLY the numbered sources');
+    expect(sent.body.messages[0].content).toContain('page 50');
+    expect(sent.body.messages[0].content).not.toContain('Unrelated page about fees');   // below the threshold
     expect(b.answer).not.toMatch(/gemini|google/i);
     expect(b.citations.map(c => c.page)).toEqual([50, 70]);
   });
@@ -106,7 +106,7 @@ describe('Ask NowWhat', () => {
     expect(cs).toMatch(/Computer science \(course 012\): the student's subjects meet the A\/L entry rules/);
     expect(cs).toMatch(/(Safe|Likely|Reach)/);
     expect(b.engineFacts.find(f => f.includes('course 013'))).toMatch(/do NOT meet the entry rules \(UGC handbook p\.70\)/);
-    expect(sentToModel[0].body.contents[0].parts[0].text).toContain('NowWhat engine facts');
+    expect(sentToModel[0].body.messages[0].content).toContain('NowWhat engine facts');
     const med = await (await ask({ question: 'Can I do Medicine?', profile: STUDENT })).json() as AskResponse;
     expect(med.engineFacts.find(f => f.includes('course 001'))).toMatch(/do NOT meet the entry rules/);
   });
@@ -153,7 +153,7 @@ describe('Ask NowWhat', () => {
   it('sends the achievements to the model only for that answer, and validates them', async () => {
     const extras = { achievements: [{ activity: 'Chess', kind: 'OTHER', level: 'INTERNATIONAL', place: 'SECOND', year: 2025 }], interests: [] };
     expect((await ask({ question: 'Does chess help me?', extras })).status).toBe(200);
-    expect(sentToModel.at(-1)!.body.contents[0].parts[0].text).toContain('Chess (other, international level, 2nd place, 2025)');
+    expect(sentToModel.at(-1)!.body.messages[0].content).toContain('Chess (other, international level, 2nd place, 2025)');
     expect((await ask({ question: 'Does chess help me?', extras: { achievements: [{ activity: '', kind: 'X' }] } })).status).toBe(400);
   });
 
@@ -172,20 +172,18 @@ describe('Ask NowWhat', () => {
     expect(JSON.stringify(rows)).not.toContain('00000000-0000-4000');
   });
 
-  it('moves on to the next model when one is busy or out of quota, and says so kindly only if all are', async () => {
+  it('tries Haiku once more when it is busy, and says so kindly only if it stays busy', async () => {
     let calls = 0;
     env.AI.gateway = (() => ({ run: async (req: { endpoint: string }) => {
       calls++;
       sentToModel.push({ endpoint: req.endpoint, body: {} as never });
-      if (calls === 1) return new Response('{"error":{"status":"UNAVAILABLE"}}', { status: 503 });   // "high demand"
-      if (calls === 2) return new Response('{}', { status: 429 });                                  // free quota used up
-      return Response.json({ candidates: [{ content: { parts: [{ text: 'Answer [1].' }] } }] });
+      if (calls === 1) return new Response('{"error":{"type":"overloaded_error"}}', { status: 529 });   // "overloaded"
+      return Response.json({ content: [{ type: 'text', text: 'Answer [1].' }] });
     } })) as never;
     const ok = await ask({ question: 'Medicine?' });
     expect(ok.status).toBe(200);
-    expect(sentToModel.map(s => s.endpoint.split('/')[2].split(':')[0])).toEqual(['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest']);
-    calls = -100;                                                        // every model busy
-    env.AI.gateway = (() => ({ run: async () => new Response('{}', { status: 503 }) })) as never;
+    expect(sentToModel.map(s => s.endpoint)).toEqual(['v1/messages', 'v1/messages']);
+    env.AI.gateway = (() => ({ run: async () => new Response('{}', { status: 529 }) })) as never;
     expect((await ask({ question: 'Medicine?' })).status).toBe(503);
     env.AI.gateway = (() => ({ run: async () => new Response('{}', { status: 429 }) })) as never;
     expect((await ask({ question: 'Medicine?' })).status).toBe(429);
@@ -250,14 +248,14 @@ describe('a model thinking aloud is never shown (2026-10-11)', () => {
     expect(usableReply('VERDICT: YES\nYes. Medicine needs Biology, Chemistry and Physics [1].\n- At least a C in two of them [1].')).toBe(true);
     expect(usableReply('VERDICT: NONE\nIt is a government loan for approved private degrees [1].')).toBe(true);
   });
-  it('drops "thought" parts and asks the next model when a reply is unusable', async () => {
+  it('drops thinking blocks and asks Haiku once more when a reply is unusable', async () => {
     let calls = 0;
     const ai = {
       run: async () => ({ data: [new Array(1024).fill(0.01)] }),
       gateway: () => ({ run: async () => { calls++;
-        const parts = calls === 1 ? [{ text: 'VERDICT: NO\nNo.\n- wait, rule 5 says...' }]
-          : [{ text: 'Let me think about the rules...', thought: true }, { text: 'VERDICT: YES\nYes. Medicine needs Biology [1].' }];
-        return Response.json({ candidates: [{ content: { parts } }] }); } }),
+        const content = calls === 1 ? [{ type: 'text', text: 'VERDICT: NO\nNo.\n- wait, rule 5 says...' }]
+          : [{ type: 'thinking', thinking: 'Let me think about the rules...' }, { type: 'text', text: 'VERDICT: YES\nYes. Medicine needs Biology [1].' }];
+        return Response.json({ content }); } }),
     };
     env = { ...env, AI: ai } as unknown as Env;
     const b = await (await ask({ question: 'What do I need for Medicine?' })).json() as AskResponse;

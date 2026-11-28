@@ -51,7 +51,7 @@ cut-offs, private degrees, gazetted job exams, vocational, abroad, retry) → de
 | ZedPath Cloudflare account | **Stacklineops@gmail.com's Account** · `e6474e41044c5722ad57c3372ab7492e` (login stacklineops@gmail.com, confirmed by whoami 2026-10-05). Pinned in `wrangler.jsonc`; the guard allows deploys to THIS id only |
 | Salon account (FORBIDDEN here) | ID starts `c5cbb437...`. Full ID is never written in this repo (it's public); the guard + leak scanner hold only its SHA-256 fingerprint |
 | Staging | none yet (no online target is "safe to break" until a separate one exists) |
-| Production | Worker `zedpath` on the account's workers.dev subdomain (account above; URL kept out of this public repo). Secrets: GEMINI_API_KEY; PEPPER (accounts, never change it). D1 `zedpath`: not created yet (placeholder id in wrangler.jsonc blocks an early deploy) |
+| Production | Worker `zedpath` on the account's workers.dev subdomain (account above; URL kept out of this public repo). Secrets: ANTHROPIC_API_KEY (Ask, Haiku only since 2026-11-28; old GEMINI_API_KEY unused); PEPPER (accounts, never change it). D1 `zedpath`: not created yet (placeholder id in wrangler.jsonc blocks an early deploy) |
 | GitHub repo (PUBLIC) | `github.com/PraveenBanneka/zedpath`. The ONLY repo this project may create or push to |
 | Git identity (repo-local) | `PraveenBanneka` / `279389974+PraveenBanneka@users.noreply.github.com` (keeps the real email off public commits) |
 

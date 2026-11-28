@@ -17,10 +17,9 @@ type AppEnv = { Bindings: Env };
 type C = Context<AppEnv>;
 
 const GATEWAY_ID = 'zedpath';
-/** Tried in order. A model that is missing (404), busy (5xx, e.g. "high demand") or out of free quota (429: quotas are
- *  per model on the free tier) hands over to the next. `-latest` follows Google's newest model of that size. */
-export const MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
-/** Praveen 2026-10-24: Claude Haiku 5.5 answers first when ANTHROPIC_API_KEY is set; any failure hands over to MODELS. */
+/** The only model that writes answers. Praveen 2026-10-24: Haiku 5.5 first; 2026-11-28: "we can go fully haiku", so the
+ *  Gemini fallback was removed (its answers were weaker and half its model list had been retired). Cloudflare Workers AI
+ *  still turns the question into a search vector (EMBED_MODEL); it never writes an answer. */
 export const CLAUDE_MODEL = 'claude-haiku-5-5';
 const TOP_K = 6;
 export const MIN_SCORE = 0.50;  // calibrated 2026-10-05 (tools/ask/calibrate.ts): weakest right page 0.551 (Sinhala), strongest off-topic 0.474
@@ -137,15 +136,14 @@ export function usableReply(raw: string): boolean {
   return !/VERDICT\s*:|\brule\s*\d\b|the very first line|system instruction|my instructions/i.test(rest);
 }
 
-/** Claude through the same AI Gateway (Anthropic Messages API). null = no usable answer, so Gemini is asked instead. */
 /**
  * Every outside call in Ask gets a time limit (Praveen 2026-11-28: the live bot hung with no reply; none of the calls below
  * had one, so one stuck service froze the student's screen with no error). On expiry the step is logged by name, so the
  * Worker's logs say which service stalled, and the student gets "busy, try again" instead of an endless wait.
- * Writing the answer (Claude, then Gemini models) stops starting new models once STEP_MS.write would be passed, so the
- * worst case is embed + 2 searches + write = 58 s, under the 65 s a phone waits (src/ask.ts ASK_WAIT_MS).
+ * Writing the answer allows at most two Haiku attempts inside STEP_MS.write, so the worst case is embed + 2 searches +
+ * write = 58 s, under the 65 s a phone waits (src/ask.ts ASK_WAIT_MS).
  */
-export const STEP_MS = { embed: 8000, search: 5000, claude: 20000, gemini: 10000, write: 40000 } as const;
+export const STEP_MS = { embed: 8000, search: 5000, claude: 20000, write: 40000 } as const;
 export class StepTimeout extends Error {}
 export const withTimeout = <T>(p: Promise<T>, ms: number, step: string): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -153,57 +151,39 @@ export const withTimeout = <T>(p: Promise<T>, ms: number, step: string): Promise
     .finally(() => { if (timer !== null) clearTimeout(timer); });
 };
 
-async function generateClaude(env: Env, gw: ReturnType<Env['AI']['gateway']>, userText: string): Promise<string | null> {
-  const r = await withTimeout(gw.run({ provider: 'anthropic', endpoint: 'v1/messages',
-    headers: { 'x-api-key': env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    query: { model: CLAUDE_MODEL, max_tokens: 1024, system: SYSTEM, thinking: { type: 'disabled' },   // thinking used the whole budget live (stop=max_tokens, no text)
-        // no temperature: Haiku 5.5 rejects it (400, seen live 24 Oct)
-      messages: [{ role: 'user', content: userText }] } }), STEP_MS.claude, CLAUDE_MODEL);
-  if (!r.ok) { console.error(`ask: model ${CLAUDE_MODEL} -> ${r.status} ${(await r.text()).slice(0, 300)}`); return null; }   // no key in this text
+/** One Haiku call through the AI Gateway (Anthropic Messages API). `retry` says whether a second try could help. */
+type Attempt = { text: string } | { status: number; retry: boolean };
+async function askHaiku(env: Env, gw: ReturnType<Env['AI']['gateway']>, userText: string): Promise<Attempt> {
+  let r: Response;
+  try {
+    r = await withTimeout(gw.run({ provider: 'anthropic', endpoint: 'v1/messages',
+      headers: { 'x-api-key': env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      query: { model: CLAUDE_MODEL, max_tokens: 1024, system: SYSTEM, thinking: { type: 'disabled' },   // thinking used the whole budget live (stop=max_tokens, no text)
+          // no temperature: Haiku 5.5 rejects it (400, seen live 24 Oct)
+        messages: [{ role: 'user', content: userText }] } }), STEP_MS.claude, CLAUDE_MODEL);
+  } catch (e) { console.error(`ask: ${CLAUDE_MODEL} failed: ${e}`); return { status: 503, retry: true }; }   // timeout or network
+  if (!r.ok) {
+    console.error(`ask: model ${CLAUDE_MODEL} -> ${r.status} ${(await r.text()).slice(0, 300)}`);   // no key in this text
+    // 429 (rate limit) and 5xx/529 (overloaded) are temporary; 400/401/403 (bad request, expired or wrong key) are not.
+    return { status: r.status, retry: r.status === 429 || r.status >= 500 };
+  }
   const j = await r.json() as { content?: { type?: string; text?: string }[]; stop_reason?: string; usage?: { input_tokens?: number; output_tokens?: number } };
   const text = (j.content ?? []).filter(p => p.type === 'text').map(p => p.text ?? '').join('').trim();
   // Diagnostics (24 Oct, Haiku rollout): token use for the cost check, and the reply's shape when it is not used.
   // The reply is the model's answer to a guidance question; it holds no name, contact or account id.
   console.log(`ask: ${CLAUDE_MODEL} in=${j.usage?.input_tokens} out=${j.usage?.output_tokens} stop=${j.stop_reason} blocks=${(j.content ?? []).map(p => p.type).join(',')}`);
-  if (text && usableReply(text) && !/^\W*VERDICT\b/i.test(takeVerdict(text).text)) return text;   // "VERDICT: NON" = malformed, never shown
-  console.error(`ask: model ${CLAUDE_MODEL} gave an empty or unusable reply; trying Gemini. Start: ${JSON.stringify(text.slice(0, 240))}`);
-  return null;
+  if (text && usableReply(text) && !/^\W*VERDICT\b/i.test(takeVerdict(text).text)) return { text };   // "VERDICT: NON" = malformed, never shown
+  console.error(`ask: model ${CLAUDE_MODEL} gave an empty or unusable reply. Start: ${JSON.stringify(text.slice(0, 240))}`);
+  return { status: 503, retry: true };
 }
 
+/** Haiku writes the answer; one more try on a temporary failure, if it still fits in STEP_MS.write. */
 async function generate(env: Env, userText: string): Promise<{ text: string } | { status: number }> {
+  if (!env.ANTHROPIC_API_KEY) return { status: 503 };
   const gw = env.AI.gateway(GATEWAY_ID), started = Date.now();
-  if (env.ANTHROPIC_API_KEY) {
-    const text = await generateClaude(env, gw, userText).catch(e => { console.error(`ask: ${CLAUDE_MODEL} failed: ${e}`); return null; });
-    if (text) return { text };
-  }
-  if (!env.GEMINI_API_KEY) return { status: 503 };
-  const body = {
-    systemInstruction: { parts: [{ text: SYSTEM }] },
-    contents: [{ role: 'user', parts: [{ text: userText }] }],
-    generationConfig: { temperature: 0.2, maxOutputTokens: 4096 },      // newer models spend part of this on thinking
-  };
-  let last = 404;
-  for (const model of MODELS) {
-    if (Date.now() - started + STEP_MS.gemini > STEP_MS.write) { console.error(`ask: out of time before ${model}`); last = 503; break; }
-    let r: Response;
-    try {
-      r = await withTimeout(gw.run({ provider: 'google-ai-studio', endpoint: `v1beta/models/${model}:generateContent`,
-        headers: { 'x-goog-api-key': env.GEMINI_API_KEY!, 'content-type': 'application/json' }, query: body }), STEP_MS.gemini, model);
-    } catch (e) { console.error(`ask: model ${model} failed: ${e}`); last = 503; continue; }   // a timeout or network error: try the next
-    if (r.ok) {
-      const j = await r.json() as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
-      // Only the answer: parts marked as the model's reasoning ("thought") are never shown.
-      const text = (j.candidates?.[0]?.content?.parts ?? []).filter(p => !p.thought).map(p => p.text ?? '').join('').trim();
-      if (text && usableReply(text)) return { text };
-      if (text) console.error(`ask: model ${model} replied with its reasoning; trying the next`);
-      last = 503;                                                       // empty or unusable reply: try the next model
-      continue;
-    }
-    console.error(`ask: model ${model} -> ${r.status} ${(await r.text()).slice(0, 300)}`);   // no key in this text
-    last = r.status;
-    if (r.status !== 404 && r.status !== 429 && r.status < 500) return { status: r.status };   // a real request error: stop
-  }
-  return { status: last };
+  let out = await askHaiku(env, gw, userText);
+  if ('retry' in out && out.retry && Date.now() - started + STEP_MS.claude <= STEP_MS.write) out = await askHaiku(env, gw, userText);
+  return 'text' in out ? out : { status: out.status };
 }
 
 /** Keeps the assistant's identity and the citations honest. */
@@ -256,7 +236,7 @@ const SPECIAL_INTAKE_Q = 'special intake outstanding achievements sports nationa
 const NOT_FOUND = 'I could not find this in the UGC handbook or the official sources NowWhat checks. Please look at ugc.ac.lk or ask the institution directly.';
 
 askRoutes.post('/ask', async c => {
-  if (!c.env.AI || !c.env.ASK_INDEX || !(c.env.ANTHROPIC_API_KEY || c.env.GEMINI_API_KEY) || !c.env.DB || !c.env.PEPPER) return err(c, 503, 'Ask NowWhat is not available yet');
+  if (!c.env.AI || !c.env.ASK_INDEX || !c.env.ANTHROPIC_API_KEY || !c.env.DB || !c.env.PEPPER) return err(c, 503, 'Ask NowWhat is not available yet');
   if (crossSite(c)) return err(c, 403, 'Cross-site request refused');   // a null/malformed Origin is a 403, not a 500
   const b = await c.req.json().catch(() => null) as { question?: unknown; profile?: unknown; lang?: unknown; extras?: unknown } | null;
   const question = typeof b?.question === 'string' ? b.question.trim() : '';

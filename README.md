@@ -170,8 +170,8 @@ npm run dev                                         # Vite + the Workers runtime
 npm test                                            # 604 tests (21 perf tests opt-in with PERF=1)
 ```
 
-Accounts need a local `PEPPER=<random hex>` line in `.dev.vars` (gitignored). Ask ZedPath also needs
-`GEMINI_API_KEY` and uses the real Workers AI and Vectorize from local dev. The Android app: see
+Accounts need a local `PEPPER=<random hex>` line in `.dev.vars` (gitignored). Ask NowWhat also needs
+`ANTHROPIC_API_KEY` (Claude Haiku 5.5 writes every answer) and uses the real Workers AI and Vectorize from local dev. The Android app: see
 [native/README.md](native/README.md).
 
 ### Repo safety (for contributors)
