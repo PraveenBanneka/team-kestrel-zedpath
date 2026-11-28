@@ -15,12 +15,18 @@ function deviceId(): string {
   } catch { return ''; }
 }
 
+/** The phone stops waiting after this long (2026-11-28: the live bot once hung with no reply). Above the server's own
+ *  worst case (worker/ask.ts STEP_MS: 58 s), so a slow-but-working answer is never cut off. */
+export const ASK_WAIT_MS = 65000;
+
 export async function askZedPath(question: string, profile: ProfileInput | null, extras: Extras | null = null): Promise<AskResponse> {
   let r: Response;
   try {
     r = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-FindMyWay-Device': deviceId() },
-      body: JSON.stringify({ question, profile, extras, lang: getLang() }) });   // the app language guides an unclear question
-  } catch {
+      body: JSON.stringify({ question, profile, extras, lang: getLang() }),   // the app language guides an unclear question
+      signal: AbortSignal.timeout(ASK_WAIT_MS) });
+  } catch (e) {
+    if ((e as Error)?.name === 'TimeoutError') throw new Error('Ask FindMyWay took too long. Try again in a minute.');
     throw new Error('No connection. Check your internet and try again.');
   }
   const data = await r.json().catch(() => ({}));

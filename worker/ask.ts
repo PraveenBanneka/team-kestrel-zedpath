@@ -138,12 +138,27 @@ export function usableReply(raw: string): boolean {
 }
 
 /** Claude through the same AI Gateway (Anthropic Messages API). null = no usable answer, so Gemini is asked instead. */
+/**
+ * Every outside call in Ask gets a time limit (Praveen 2026-11-28: the live bot hung with no reply; none of the calls below
+ * had one, so one stuck service froze the student's screen with no error). On expiry the step is logged by name, so the
+ * Worker's logs say which service stalled, and the student gets "busy, try again" instead of an endless wait.
+ * Writing the answer (Claude, then Gemini models) stops starting new models once STEP_MS.write would be passed, so the
+ * worst case is embed + 2 searches + write = 58 s, under the 65 s a phone waits (src/ask.ts ASK_WAIT_MS).
+ */
+export const STEP_MS = { embed: 8000, search: 5000, claude: 20000, gemini: 10000, write: 40000 } as const;
+export class StepTimeout extends Error {}
+export const withTimeout = <T>(p: Promise<T>, ms: number, step: string): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return Promise.race([p, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new StepTimeout(`${step} timed out after ${ms} ms`)), ms); })])
+    .finally(() => { if (timer !== null) clearTimeout(timer); });
+};
+
 async function generateClaude(env: Env, gw: ReturnType<Env['AI']['gateway']>, userText: string): Promise<string | null> {
-  const r = await gw.run({ provider: 'anthropic', endpoint: 'v1/messages',
+  const r = await withTimeout(gw.run({ provider: 'anthropic', endpoint: 'v1/messages',
     headers: { 'x-api-key': env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     query: { model: CLAUDE_MODEL, max_tokens: 1024, system: SYSTEM, thinking: { type: 'disabled' },   // thinking used the whole budget live (stop=max_tokens, no text)
         // no temperature: Haiku 5.5 rejects it (400, seen live 24 Oct)
-      messages: [{ role: 'user', content: userText }] } });
+      messages: [{ role: 'user', content: userText }] } }), STEP_MS.claude, CLAUDE_MODEL);
   if (!r.ok) { console.error(`ask: model ${CLAUDE_MODEL} -> ${r.status} ${(await r.text()).slice(0, 300)}`); return null; }   // no key in this text
   const j = await r.json() as { content?: { type?: string; text?: string }[]; stop_reason?: string; usage?: { input_tokens?: number; output_tokens?: number } };
   const text = (j.content ?? []).filter(p => p.type === 'text').map(p => p.text ?? '').join('').trim();
@@ -156,7 +171,7 @@ async function generateClaude(env: Env, gw: ReturnType<Env['AI']['gateway']>, us
 }
 
 async function generate(env: Env, userText: string): Promise<{ text: string } | { status: number }> {
-  const gw = env.AI.gateway(GATEWAY_ID);
+  const gw = env.AI.gateway(GATEWAY_ID), started = Date.now();
   if (env.ANTHROPIC_API_KEY) {
     const text = await generateClaude(env, gw, userText).catch(e => { console.error(`ask: ${CLAUDE_MODEL} failed: ${e}`); return null; });
     if (text) return { text };
@@ -169,8 +184,12 @@ async function generate(env: Env, userText: string): Promise<{ text: string } | 
   };
   let last = 404;
   for (const model of MODELS) {
-    const r = await gw.run({ provider: 'google-ai-studio', endpoint: `v1beta/models/${model}:generateContent`,
-      headers: { 'x-goog-api-key': env.GEMINI_API_KEY!, 'content-type': 'application/json' }, query: body });
+    if (Date.now() - started + STEP_MS.gemini > STEP_MS.write) { console.error(`ask: out of time before ${model}`); last = 503; break; }
+    let r: Response;
+    try {
+      r = await withTimeout(gw.run({ provider: 'google-ai-studio', endpoint: `v1beta/models/${model}:generateContent`,
+        headers: { 'x-goog-api-key': env.GEMINI_API_KEY!, 'content-type': 'application/json' }, query: body }), STEP_MS.gemini, model);
+    } catch (e) { console.error(`ask: model ${model} failed: ${e}`); last = 503; continue; }   // a timeout or network error: try the next
     if (r.ok) {
       const j = await r.json() as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
       // Only the answer: parts marked as the model's reasoning ("thought") are never shown.
@@ -260,11 +279,15 @@ askRoutes.post('/ask', async c => {
   // 1. Find the passages closest in meaning (works across English, Sinhala and Tamil).
   //    With qualifying achievements, the special-intake section is looked up too, so the answer can cite it.
   const special = extras ? specialIntakeHint(extras).applies : false;
-  const emb = await c.env.AI.run(EMBED_MODEL as Parameters<Ai['run']>[0], { text: special ? [question, SPECIAL_INTAKE_Q] : [question] } as never) as { data?: number[][] };
-  const vector = emb.data?.[0];
-  if (!vector) return err(c, 503, 'Ask FindMyWay is busy. Try again in a minute');
-  const found = await c.env.ASK_INDEX.query(vector, { topK: TOP_K, returnMetadata: 'all' });
-  const extra = special && emb.data?.[1] ? (await c.env.ASK_INDEX.query(emb.data[1], { topK: 2, returnMetadata: 'all' })).matches : [];
+  let emb: { data?: number[][] }, found: VectorizeMatches, extra: VectorizeMatch[];
+  try {
+    emb = await withTimeout(c.env.AI.run(EMBED_MODEL as Parameters<Ai['run']>[0], { text: special ? [question, SPECIAL_INTAKE_Q] : [question] } as never) as Promise<{ data?: number[][] }>,
+      STEP_MS.embed, 'embedding');
+    const vector = emb.data?.[0];
+    if (!vector) return err(c, 503, 'Ask FindMyWay is busy. Try again in a minute');
+    found = await withTimeout(c.env.ASK_INDEX.query(vector, { topK: TOP_K, returnMetadata: 'all' }), STEP_MS.search, 'search');
+    extra = special && emb.data?.[1] ? (await withTimeout(c.env.ASK_INDEX.query(emb.data[1], { topK: 2, returnMetadata: 'all' }), STEP_MS.search, 'search 2')).matches : [];
+  } catch (e) { console.error(`ask: ${e}`); return err(c, 503, 'Ask FindMyWay is busy. Try again in a minute'); }
   const passages = [...found.matches, ...extra.filter(m => !found.matches.some(f => f.id === m.id))].filter(m => m.score >= MIN_SCORE && m.metadata)
     .map(m => ({ id: m.id, ...(m.metadata as unknown as Omit<CorpusPassage, 'id'>) }));
 

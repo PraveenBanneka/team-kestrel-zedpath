@@ -5,7 +5,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
-import { CLAUDE_MODEL, DEVICE_PER_DAY, IP_PER_DAY, MODELS, SYSTEM, finish, replyLanguage, safeUrl, usableReply } from './ask.ts';
+import { CLAUDE_MODEL, DEVICE_PER_DAY, IP_PER_DAY, MODELS, STEP_MS, StepTimeout, SYSTEM, finish, replyLanguage, safeUrl, usableReply, withTimeout } from './ask.ts';
+import { ASK_WAIT_MS } from '../src/ask.ts';
 import { BLOCKED_HOSTS } from './syllabi.ts';
 import { HANDBOOK_URL, QUESTION_MAX, takeVerdict, type AskResponse, type CorpusPassage } from '../shared/ask.ts';
 import { layoutAnswer } from '../shared/answer.ts';
@@ -376,5 +377,64 @@ describe('suggested questions (src/ask-suggest.ts), three more profiles', () => 
     expect(s).toHaveLength(5);
     expect(s.join(' ')).not.toMatch(/\{\w+\}/);
     expect(s.join(' ')).toMatch(/[஀-௿]/);
+  });
+});
+
+// 2026-11-28: the live bot hung with no reply. Every outside call now has a time limit (worker/ask.ts STEP_MS), and the
+// phone stops waiting after ASK_WAIT_MS. Fake timers: a stuck service is a promise that never settles.
+describe('time limits: a stuck service never freezes Ask (mocked, no network)', () => {
+  const never = () => new Promise<never>(() => {});
+  type Sent = { provider: string; endpoint: string };
+  let sent: Sent[];
+  beforeEach(() => { sent = []; vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const gateway = (hang: (r: Sent) => boolean) => (() => ({ run: async (req: Sent) => {
+    sent.push(req);
+    if (hang(req)) return never();
+    if (req.provider === 'anthropic') return Response.json({ content: [{ type: 'text', text: 'VERDICT: NONE\nClaude answer [1].' }] });
+    return Response.json({ candidates: [{ content: { parts: [{ text: 'VERDICT: NONE\nBackup answer [1].' }] } }] });
+  } })) as never;
+  // Moves the fake clock in small steps, letting real async work (D1, hashing) run between them, until the request settles.
+  const settle = async <T>(p: Promise<T>, _ms: number) => {
+    let done = false; p.then(() => { done = true; }, () => { done = true; });
+    for (let i = 0; i < 4000 && !done; i++) { await new Promise(r => setImmediate(r)); await vi.advanceTimersByTimeAsync(100); }
+    return p;
+  };
+
+  it('ASK-056 pinned limits: the server worst case (58 s) stays under the time the phone waits', () => {
+    expect(STEP_MS).toEqual({ embed: 8000, search: 5000, claude: 20000, gemini: 10000, write: 40000 });
+    expect(STEP_MS.embed + 2 * STEP_MS.search + STEP_MS.write).toBeLessThan(ASK_WAIT_MS);
+    expect(ASK_WAIT_MS).toBe(65000);
+  });
+  it('ASK-057 withTimeout passes a quick result through, and names the step when it runs out', async () => {
+    expect(await withTimeout(Promise.resolve(7), 1000, 'x')).toBe(7);
+    const slow = withTimeout(never(), 1000, 'embedding').catch(e => e);
+    const e = await settle(slow, 1001);
+    expect(e).toBeInstanceOf(StepTimeout);
+    expect(String(e)).toContain('embedding timed out after 1000 ms');
+  });
+  it('ASK-058 a stuck Claude hands over to Gemini after its limit, and the student still gets an answer', async () => {
+    env = { ...env, ANTHROPIC_API_KEY: 'k' } as Env;
+    env.AI.gateway = gateway(r => r.provider === 'anthropic');
+    const r = await settle(ask({ question: 'Medicine?' }), STEP_MS.claude + 1);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as AskResponse).answer).toBe('Backup answer [1].');
+    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'google-ai-studio']);
+  });
+  it('ASK-059 a stuck embedding or search answers "busy" (503) instead of hanging', async () => {
+    env.AI.run = never as never;
+    const r1 = await settle(ask({ question: 'Medicine?' }), STEP_MS.embed + 1);
+    expect(r1.status).toBe(503);
+    expect(((await r1.json()) as { error: string }).error).toMatch(/busy/);
+    env.AI.run = (async () => ({ data: [new Array(1024).fill(0.01)] })) as never;
+    env.ASK_INDEX = { query: never } as never;
+    expect((await settle(ask({ question: 'Medicine?' }), STEP_MS.search + 1)).status).toBe(503);
+  });
+  it('ASK-060 when every model is stuck, Ask gives up inside the write budget: Claude, then only as many Gemini models as fit', async () => {
+    env = { ...env, ANTHROPIC_API_KEY: 'k' } as Env;
+    env.AI.gateway = gateway(() => true);
+    const r = await settle(ask({ question: 'Medicine?' }), STEP_MS.write + 1);
+    expect(r.status).toBe(503);
+    expect(sent.map(s => s.provider)).toEqual(['anthropic', 'google-ai-studio', 'google-ai-studio']);   // 20 s + 10 s + 10 s = 40 s
   });
 });
