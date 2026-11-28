@@ -1,4 +1,4 @@
-// Client for Ask FindMyWay. Sends the question and, if entered, the student's results (used for the answer, not stored).
+// Client for Ask NowWhat. Sends the question and, if entered, the student's results (used for the answer, not stored).
 // The device id is a random UUID kept on this phone; the server only ever stores a daily-salted hash of it, to count
 // the daily allowance fairly when many students share one school network.
 import type { ProfileInput } from '../shared/api.ts';
@@ -26,7 +26,7 @@ export async function askZedPath(question: string, profile: ProfileInput | null,
       body: JSON.stringify({ question, profile, extras, lang: getLang() }),   // the app language guides an unclear question
       signal: AbortSignal.timeout(ASK_WAIT_MS) });
   } catch (e) {
-    if ((e as Error)?.name === 'TimeoutError') throw new Error('Ask FindMyWay took too long. Try again in a minute.');
+    if ((e as Error)?.name === 'TimeoutError') throw new Error('Ask NowWhat took too long. Try again in a minute.');
     throw new Error('No connection. Check your internet and try again.');
   }
   const data = await r.json().catch(() => ({}));

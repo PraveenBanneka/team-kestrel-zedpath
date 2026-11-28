@@ -1,4 +1,4 @@
-// Which parts of FindMyWay are switched on (Praveen 2026-11-28, before the public launch: "hide journey and groups from users").
+// Which parts of NowWhat are switched on (Praveen 2026-11-28, before the public launch: "hide journey and groups from users").
 // ONE source of truth for both sides: the Worker refuses the API of a switched-off part (404, enforced on the server) and
 // the app leaves out its tab, screens, intro slides and buttons. The code and every saved row stay untouched, so turning a
 // part back on is flipping its value here and redeploying. Tests that exercise a hidden part switch it on with vi.mock.

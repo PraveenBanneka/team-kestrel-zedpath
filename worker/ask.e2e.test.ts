@@ -1,4 +1,4 @@
-// Ask FindMyWay end-to-end checks (ASK-001..): verdict line, leaked-reasoning filter, answer layout, citations and links,
+// Ask NowWhat end-to-end checks (ASK-001..): verdict line, leaked-reasoning filter, answer layout, citations and links,
 // question validation, model fallback order, daily allowance, and suggested questions for three more profiles.
 // No network at all: Workers AI, Vectorize and the model gateway are stand-ins, and global fetch throws if anything
 // tries to reach out. Adds only NEW cases; worker/ask.test.ts keeps its own.
@@ -183,8 +183,8 @@ describe('citations and source links', () => {
       expect(finish('A [1].', [old]).citations[0].url).toBeNull();
     }
   });
-  it('ASK-029 provider names in the answer are replaced by Ask FindMyWay', () => {
-    expect(finish('I am GEMINI, developed by Google. Yes [1].', ps).answer).toBe('I am Ask FindMyWay, part of FindMyWay. Yes [1].');
+  it('ASK-029 provider names in the answer are replaced by Ask NowWhat', () => {
+    expect(finish('I am GEMINI, developed by Google. Yes [1].', ps).answer).toBe('I am Ask NowWhat, part of NowWhat. Yes [1].');
   });
 });
 
@@ -274,7 +274,7 @@ describe('Claude Haiku 5.5 first, Gemini as fallback (mocked gateway, no network
   });
   it('ASK-048 with an Anthropic key, Haiku 5.5 answers first through the gateway and Gemini is not called', async () => {
     const b = await (await ask({ question: 'What is the student loan?' })).json() as AskResponse;
-    expect(b.answer).toBe('Ask FindMyWay answer [1].');                     // "Claude" is never shown to students
+    expect(b.answer).toBe('Ask NowWhat answer [1].');                     // "Claude" is never shown to students
     expect(sent.map(s => s.provider)).toEqual(['anthropic']);
     expect(sent[0]).toMatchObject({ endpoint: 'v1/messages', query: { model: CLAUDE_MODEL } });
     expect(sent[0].query).not.toHaveProperty('temperature');
@@ -317,7 +317,12 @@ describe('Claude Haiku 5.5 first, Gemini as fallback (mocked gateway, no network
   });
   it('ASK-051 finish() hides Claude/Anthropic like Gemini/Google', () => {
     const p = [{ id: 'a', ...P50 }];
-    expect(finish('I am Claude, made by Anthropic. Yes [1].', p).answer).toBe('I am Ask FindMyWay, part of FindMyWay. Yes [1].');
+    expect(finish('I am Claude, made by Anthropic. Yes [1].', p).answer).toBe('I am Ask NowWhat, part of NowWhat. Yes [1].');
+  });
+  it('ASK-061 old product names from not-yet-reindexed passages are never shown (rebrand 2026-11-28)', () => {
+    const p = [{ id: 'a', ...P50 }];
+    expect(finish('Fees were not published on a page FindMyWay could check. ZedPath says check [1].', p).answer)
+      .toBe('Fees were not published on a page NowWhat could check. NowWhat says check [1].');
   });
 });
 

@@ -1,4 +1,4 @@
-// Ask FindMyWay (POST /api/ask) with stand-ins for Workers AI, Vectorize and the language model (no network).
+// Ask NowWhat (POST /api/ask) with stand-ins for Workers AI, Vectorize and the language model (no network).
 // Covers: safe default, validation, citations, the "not found" path, engine facts from the real rule engine,
 // what the model is sent, the assistant's name, the daily allowance, upstream errors and privacy of the quota table.
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -39,7 +39,7 @@ beforeEach(() => {
 const ask = (body: unknown, headers: Record<string, string> = {}) => app.request('/api/ask', { method: 'POST',
   headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }, env);
 
-describe('Ask FindMyWay', () => {
+describe('Ask NowWhat', () => {
   it('is switched off (503) until every piece exists, and nothing else breaks', async () => {
     env = { ...env, GEMINI_API_KEY: undefined } as Env;
     expect((await ask({ question: 'What is needed for Medicine?' })).status).toBe(503);
@@ -98,7 +98,7 @@ describe('Ask FindMyWay', () => {
     expect(sentToModel).toHaveLength(1);
   });
 
-  it('adds facts from FindMyWay\'s own rule engine for the student\'s results', async () => {
+  it('adds facts from NowWhat\'s own rule engine for the student\'s results', async () => {
     // Same verdicts as the results screen for this student: Computer Science (012) eligible; Physical Science (013)
     // not, because ICT is not an allowed third subject for 013 (handbook p.70); Medicine (001) not.
     const b = await (await ask({ question: 'Can I do Computer Science?', profile: STUDENT })).json() as AskResponse;
@@ -106,7 +106,7 @@ describe('Ask FindMyWay', () => {
     expect(cs).toMatch(/Computer science \(course 012\): the student's subjects meet the A\/L entry rules/);
     expect(cs).toMatch(/(Safe|Likely|Reach)/);
     expect(b.engineFacts.find(f => f.includes('course 013'))).toMatch(/do NOT meet the entry rules \(UGC handbook p\.70\)/);
-    expect(sentToModel[0].body.contents[0].parts[0].text).toContain('FindMyWay engine facts');
+    expect(sentToModel[0].body.contents[0].parts[0].text).toContain('NowWhat engine facts');
     const med = await (await ask({ question: 'Can I do Medicine?', profile: STUDENT })).json() as AskResponse;
     expect(med.engineFacts.find(f => f.includes('course 001'))).toMatch(/do NOT meet the entry rules/);
   });
@@ -141,7 +141,7 @@ describe('Ask FindMyWay', () => {
     expect(safeUrl(null)).toBeNull();
   });
 
-  it('turns achievements into facts, with FindMyWay (not the model) deciding the special intake', () => {
+  it('turns achievements into facts, with NowWhat (not the model) deciding the special intake', () => {
     const national = { achievements: [{ id: '', activity: 'Cricket', kind: 'SPORT' as const, level: 'NATIONAL' as const, place: 'FIRST' as const, year: 2024 }], interests: [] };
     expect(extrasFacts(national).join(' ')).toMatch(/MAY qualify for the special intake .*p\.166-167.*Sports Science/);
     const school = { achievements: [{ ...national.achievements[0], level: 'SCHOOL' as const }], interests: ['Maths'] };
