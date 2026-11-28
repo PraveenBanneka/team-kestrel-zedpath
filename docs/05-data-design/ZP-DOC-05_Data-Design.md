@@ -25,6 +25,7 @@ revision: 0.9 | 23 Oct 2026 | Team Kestrel | CR-015: route catalogue gains group
 revision: 0.9 | 23 Oct 2026 | Team Kestrel | CR-014: migration 0013, course_group gains kind PATH (path_key, CHECK + partial UNIQUE); group_member.rules_version contracted
 revision: 0.9 | 23 Oct 2026 | Team Kestrel | CR-013: curated career map in `shared/careers.ts` (reference data, no D1 change)
 revision: 0.9 | 23 Oct 2026 | Team Kestrel | Route catalogue: `cost_basis` (what a published fee covers); no D1 change
+revision: 0.9 | 28 Nov 2026 | Team Kestrel | Product owner's decision: Ask's daily spend cap ($3, warning at $2); migration 0014, `ask_quota` gains scope SPEND (one row per day for the whole service); `ask_quota` (0004) documented here for the first time
 revision: 0.9 | 23 Oct 2026 | Team Kestrel | Route catalogue 23 Oct: 102 routes; optional `programmes`; `entry_requirements_text` and `source_url` may be null (rules below); no D1 change
 revision: 0.9 | 23 Oct 2026 | Team Kestrel | CR-012: the UGC application co-pilot's answers (address, parents' names, school, ticks) are phone-only (local key zedpath.apply.v1), cleared with the student's data; no new tables
 ---
@@ -337,6 +338,21 @@ socket). Account deletion reads it, unioned with current memberships, **before**
 room (at most 45 rooms per request, the free-plan subrequest limit). Migration 0012 seeds it from current memberships so
 nothing is missed for existing accounts.
 
+## Ask's daily counters and spend cap (migrations 0004 and 0014)
+
+**Daily allowance (0004).** `ask_quota` (day, scope, client, used), primary key (day, scope, client), STRICT. It counts
+questions per day for each device (scope DEVICE) and each network (scope IP). `client` is SHA-256(PEPPER | day | scope |
+value), so no device id or IP address is stored and the same device is unlinkable from one day to the next. Rows older
+than two days are deleted on the first question of a day.
+
+**Spend cap (0014, product owner's decision of 28 Nov 2026).** Ask stops for the day once that day's Claude Haiku cost
+reaches $3, and the owner is told at $2 and at $3. The day's cost is one fact about the whole service on one day, with the
+same key and the same lifetime as the counters above, so it is a third scope, SPEND, in the same relation rather than a new
+table: `client` is fixed to 64 zeros (a CHECK enforces it, so there is exactly one SPEND row per day by the primary key) and
+`used` holds micro-US-dollars, added atomically (upsert with RETURNING) from the token counts Anthropic returns. The alert
+is sent by the request whose addition crosses $2 or $3, so each is sent once without storing an "alerted" flag. SQLite
+cannot change a CHECK in place, so 0014 rebuilds the table and copies its rows; pinned by MIG-031, MIG-032 and ASK-062 to ASK-066.
+
 ## Entity catalogue
 
 Table: Entities, their type, identifier and the requirements that justify them
@@ -611,6 +627,7 @@ Table: Requirements and the tables that realise them
 | CR-006 (rules once per account, avatars, Journey on the account) | `group_rules_acceptance`, `account.avatar`, `journey_course` (to `offering`), `journey_notice`, `journey_step` (0010) |
 | CR-007 (one-tap demo, a private copy per visitor) | `account.demo_expires_at`, `idx_account_demo_expires` (0011) |
 | Security audit run-1, lead 3 (deletion purges every room) | `group_room_seen` (0012) |
+| Ask daily allowance (audit lead 12) and daily spend cap (28 Nov 2026) | `ask_quota` (0004; scope SPEND in 0014) |
 
 # Physical schema (migration 0001) {.appendix}
 
@@ -643,6 +660,12 @@ Reproduced verbatim from `migrations/0010_journey_avatars_rules.sql`, generated 
 255 offering rows are the official Uni-Code list).
 
 <!-- include: migrations/0010_journey_avatars_rules.sql -->
+
+# Ask spend cap (migration 0014) {.appendix}
+
+Reproduced verbatim from `migrations/0014_ask_spend.sql`.
+
+<!-- include: migrations/0014_ask_spend.sql -->
 
 # Rooms an account opened (migration 0012) {.appendix}
 

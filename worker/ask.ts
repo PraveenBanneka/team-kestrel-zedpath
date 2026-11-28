@@ -24,7 +24,9 @@ export const CLAUDE_MODEL = 'claude-haiku-5-5';
 const TOP_K = 6;
 export const MIN_SCORE = 0.50;  // calibrated 2026-10-05 (tools/ask/calibrate.ts): weakest right page 0.551 (Sinhala), strongest off-topic 0.474
 export const FEEDBACK_PER_DAY = 2000;
-export const DEVICE_PER_DAY = 30, IP_PER_DAY = 300, ALL_PER_DAY = 3000;   // ALL: whole service per day (audit lead 12; free-plan AI budget)
+// ALL: whole service per day (audit lead 12). Raised 3000 -> 10000 on 2026-11-28: the daily SPEND cap below is now the real
+// budget limit (3000 questions cost only about $1.30), and ALL stays as a backstop against D1 write floods.
+export const DEVICE_PER_DAY = 30, IP_PER_DAY = 300, ALL_PER_DAY = 10000;
 const SINHALA = /[඀-෿]/, TAMIL = /[஀-௿]/;
 /** The language the answer must be in: the question's own script decides (live 24 Oct: a Sinhala question got an
  *  English reply when only "App language: English" was given); otherwise the app language. */
@@ -78,7 +80,7 @@ export async function serviceOverDaily(db: D1Database, day: string): Promise<boo
 
 /** Counts this question against the daily allowance; true when over. Rows hold only daily-salted hashes. */
 async function overQuota(c: C): Promise<boolean> {
-  const day = new Date().toISOString().slice(0, 10);
+  const day = utcDay();
   const device = c.req.header('X-FindMyWay-Device') ?? '';
   const deviceKey = /^[0-9a-f-]{36}$/i.test(device) ? device.toLowerCase() : `ip:${ip(c)}`;
   const up = `INSERT INTO ask_quota (day, scope, client, used) VALUES (?, ?, ?, 1)
@@ -151,8 +153,56 @@ export const withTimeout = <T>(p: Promise<T>, ms: number, step: string): Promise
     .finally(() => { if (timer !== null) clearTimeout(timer); });
 };
 
-/** One Haiku call through the AI Gateway (Anthropic Messages API). `retry` says whether a second try could help. */
-type Attempt = { text: string } | { status: number; retry: boolean };
+/**
+ * Daily spend cap (Praveen 2026-11-28: "make the daily max spent across all users 3 usd", with an alert when it is hit).
+ * Each Haiku reply's cost is worked out from the token counts Anthropic returns and added to today's SPEND row in
+ * ask_quota (migration 0014), in micro-US-dollars. Once today's total reaches SPEND_CAP_MICRO, Ask refuses before calling
+ * the model. Answers already in flight may finish, so the day can overshoot by a few answers (about $0.0005 each).
+ * The owner is told once when the total passes SPEND_WARN_MICRO and once when it reaches the cap (exactly once each: only
+ * the request whose addition crosses the line sends it). "Today" is the UTC day, like the other Ask counters, so the cap
+ * resets at 05:30 in Sri Lanka.
+ */
+export const SPEND_CAP_MICRO = 3_000_000, SPEND_WARN_MICRO = 2_000_000;
+/** Claude Haiku 5.5 list price for prompts up to 100K tokens: $0.10 in and $0.50 out per million, i.e. micro-USD per token. */
+export const HAIKU_MICRO_PER_TOKEN = { in: 0.1, out: 0.5 } as const;
+export const SPEND_CLIENT = '0'.repeat(64);          // the one SPEND row per day: the whole service (CHECK in 0014)
+export const costMicro = (inTok: number, outTok: number): number =>
+  Math.ceil(inTok * HAIKU_MICRO_PER_TOKEN.in + outTok * HAIKU_MICRO_PER_TOKEN.out);
+const utcDay = () => new Date().toISOString().slice(0, 10);
+
+export async function spentToday(db: D1Database, day: string): Promise<number> {
+  const r = await db.prepare(`SELECT used FROM ask_quota WHERE day = ? AND scope = 'SPEND' AND client = ?`).bind(day, SPEND_CLIENT).first<{ used: number }>();
+  return r?.used ?? 0;
+}
+/** Adds one answer's cost to today's total; returns the totals before and after (atomic upsert). */
+export async function addSpend(db: D1Database, day: string, micro: number): Promise<{ before: number; after: number }> {
+  const r = await db.prepare(`INSERT INTO ask_quota (day, scope, client, used) VALUES (?, 'SPEND', ?, ?)
+    ON CONFLICT (day, scope, client) DO UPDATE SET used = used + excluded.used RETURNING used`).bind(day, SPEND_CLIENT, micro).first<{ used: number }>();
+  const after = r?.used ?? micro;
+  return { before: after - micro, after };
+}
+/** Which alert lines this addition crossed (each line is crossed by exactly one addition). */
+export const crossedLines = (before: number, after: number): ('WARN' | 'CAP')[] =>
+  ([['WARN', SPEND_WARN_MICRO], ['CAP', SPEND_CAP_MICRO]] as const).filter(([, line]) => before < line && after >= line).map(([k]) => k);
+const usd = (micro: number) => `$${(micro / 1_000_000).toFixed(2)}`;
+
+/** Tells the owner. Always logged (visible in the Worker's logs); also emailed once the ALERT_EMAIL binding and ALERT_TO
+ *  secret exist (Email Routing on the domain; Workers Free sends only to verified destination addresses, free of charge). */
+export async function alertOwner(env: Env, kind: 'WARN' | 'CAP', total: number, day: string): Promise<void> {
+  const subject = kind === 'CAP' ? `NowWhat: Ask reached the ${usd(SPEND_CAP_MICRO)} daily limit` : `NowWhat: Ask passed ${usd(SPEND_WARN_MICRO)} today`;
+  const text = kind === 'CAP'
+    ? `Ask NowWhat spent ${usd(total)} on Claude Haiku today (${day}, UTC) and has stopped answering until the next UTC day (05:30 in Sri Lanka). Students see "back tomorrow". To allow more, raise SPEND_CAP_MICRO in worker/ask.ts and redeploy.`
+    : `Ask NowWhat has spent ${usd(total)} on Claude Haiku today (${day}, UTC). It stops at ${usd(SPEND_CAP_MICRO)}.`;
+  console.error(`ALERT ask spend ${kind}: ${usd(total)} on ${day}`);
+  if (!env.ALERT_EMAIL || !env.ALERT_TO) return;
+  try {
+    await env.ALERT_EMAIL.send({ from: { email: 'alerts@nowwhat.lk', name: 'NowWhat alerts' }, to: env.ALERT_TO, subject, text });
+  } catch (e) { console.error(`ALERT email failed: ${(e as { code?: string }).code ?? e}`); }   // never fails the student's answer
+}
+
+/** One Haiku call through the AI Gateway (Anthropic Messages API). `retry` says whether a second try could help;
+ *  `micro` is what the call cost (0 when Anthropic returned no usage, e.g. an error). */
+type Attempt = ({ text: string } | { status: number; retry: boolean }) & { micro: number };
 async function askHaiku(env: Env, gw: ReturnType<Env['AI']['gateway']>, userText: string): Promise<Attempt> {
   let r: Response;
   try {
@@ -161,29 +211,31 @@ async function askHaiku(env: Env, gw: ReturnType<Env['AI']['gateway']>, userText
       query: { model: CLAUDE_MODEL, max_tokens: 1024, system: SYSTEM, thinking: { type: 'disabled' },   // thinking used the whole budget live (stop=max_tokens, no text)
           // no temperature: Haiku 5.5 rejects it (400, seen live 24 Oct)
         messages: [{ role: 'user', content: userText }] } }), STEP_MS.claude, CLAUDE_MODEL);
-  } catch (e) { console.error(`ask: ${CLAUDE_MODEL} failed: ${e}`); return { status: 503, retry: true }; }   // timeout or network
+  } catch (e) { console.error(`ask: ${CLAUDE_MODEL} failed: ${e}`); return { status: 503, retry: true, micro: 0 }; }   // timeout or network
   if (!r.ok) {
     console.error(`ask: model ${CLAUDE_MODEL} -> ${r.status} ${(await r.text()).slice(0, 300)}`);   // no key in this text
     // 429 (rate limit) and 5xx/529 (overloaded) are temporary; 400/401/403 (bad request, expired or wrong key) are not.
-    return { status: r.status, retry: r.status === 429 || r.status >= 500 };
+    return { status: r.status, retry: r.status === 429 || r.status >= 500, micro: 0 };
   }
   const j = await r.json() as { content?: { type?: string; text?: string }[]; stop_reason?: string; usage?: { input_tokens?: number; output_tokens?: number } };
   const text = (j.content ?? []).filter(p => p.type === 'text').map(p => p.text ?? '').join('').trim();
   // Diagnostics (24 Oct, Haiku rollout): token use for the cost check, and the reply's shape when it is not used.
   // The reply is the model's answer to a guidance question; it holds no name, contact or account id.
   console.log(`ask: ${CLAUDE_MODEL} in=${j.usage?.input_tokens} out=${j.usage?.output_tokens} stop=${j.stop_reason} blocks=${(j.content ?? []).map(p => p.type).join(',')}`);
-  if (text && usableReply(text) && !/^\W*VERDICT\b/i.test(takeVerdict(text).text)) return { text };   // "VERDICT: NON" = malformed, never shown
+  const micro = costMicro(j.usage?.input_tokens ?? 0, j.usage?.output_tokens ?? 0);   // billed even when the reply is not used
+  if (text && usableReply(text) && !/^\W*VERDICT\b/i.test(takeVerdict(text).text)) return { text, micro };   // "VERDICT: NON" = malformed, never shown
   console.error(`ask: model ${CLAUDE_MODEL} gave an empty or unusable reply. Start: ${JSON.stringify(text.slice(0, 240))}`);
-  return { status: 503, retry: true };
+  return { status: 503, retry: true, micro };
 }
 
 /** Haiku writes the answer; one more try on a temporary failure, if it still fits in STEP_MS.write. */
-async function generate(env: Env, userText: string): Promise<{ text: string } | { status: number }> {
-  if (!env.ANTHROPIC_API_KEY) return { status: 503 };
+async function generate(env: Env, userText: string): Promise<({ text: string } | { status: number }) & { micro: number }> {
+  if (!env.ANTHROPIC_API_KEY) return { status: 503, micro: 0 };
   const gw = env.AI.gateway(GATEWAY_ID), started = Date.now();
-  let out = await askHaiku(env, gw, userText);
-  if ('retry' in out && out.retry && Date.now() - started + STEP_MS.claude <= STEP_MS.write) out = await askHaiku(env, gw, userText);
-  return 'text' in out ? out : { status: out.status };
+  const first = await askHaiku(env, gw, userText);
+  let out = first, micro = first.micro;
+  if ('retry' in first && first.retry && Date.now() - started + STEP_MS.claude <= STEP_MS.write) { out = await askHaiku(env, gw, userText); micro += out.micro; }
+  return 'text' in out ? { text: out.text, micro } : { status: out.status, micro };
 }
 
 /** Keeps the assistant's identity and the citations honest. */
@@ -234,6 +286,10 @@ export function extrasFacts(e: Extras | null): string[] {
 const SPECIAL_INTAKE_Q = 'special intake outstanding achievements sports national international level';
 
 const NOT_FOUND = 'I could not find this in the UGC handbook or the official sources NowWhat checks. Please look at ugc.ac.lk or ask the institution directly.';
+export const SPEND_LIMIT_MESSAGE = 'Ask NowWhat has answered all it can for today. It opens again tomorrow';
+/** Runs work after the reply when the runtime allows it (Workers waitUntil); otherwise (tests) waits for it. */
+const background = async (c: C, p: Promise<unknown>) => { let ctx: { waitUntil(p: Promise<unknown>): void } | null = null; try { ctx = c.executionCtx; } catch { /* no runtime context */ }
+  if (ctx) ctx.waitUntil(p); else await p; };
 
 askRoutes.post('/ask', async c => {
   if (!c.env.AI || !c.env.ASK_INDEX || !c.env.ANTHROPIC_API_KEY || !c.env.DB || !c.env.PEPPER) return err(c, 503, 'Ask NowWhat is not available yet');
@@ -255,6 +311,7 @@ askRoutes.post('/ask', async c => {
   }
   if (c.env.AUTH_LIMITER && !(await c.env.AUTH_LIMITER.limit({ key: `ask:${ip(c)}:${c.req.header('X-FindMyWay-Device') ?? ''}` })).success)
     return err(c, 429, 'Too many questions at once. Wait a minute and try again');
+  if (await spentToday(c.env.DB, utcDay()) >= SPEND_CAP_MICRO) return err(c, 429, SPEND_LIMIT_MESSAGE);   // before the question is counted
   if (await overQuota(c)) return err(c, 429, `That is today's limit of ${DEVICE_PER_DAY} questions. Ask again tomorrow`);
 
   // 1. Find the passages closest in meaning (works across English, Sinhala and Tamil).
@@ -289,6 +346,10 @@ askRoutes.post('/ask', async c => {
     `${facts.length ? facts.map(f => `- ${f}`).join('\n') : '- none (the student has not entered results, or no course is involved)'}\n\n` +
     `Sources:\n${sources || '(no relevant sources found)'}`;
   const out = await generate(c.env, userText);
+  if (out.micro > 0) {
+    const day = utcDay(), { before, after } = await addSpend(c.env.DB, day, out.micro);
+    for (const kind of crossedLines(before, after)) await background(c, alertOwner(c.env, kind, after, day));
+  }
   if ('status' in out) return err(c, out.status === 429 ? 429 : 503, out.status === 429
     ? 'Ask NowWhat is very busy right now. Try again in a minute' : 'Ask NowWhat is busy. Try again in a minute');
   const { verdict, text } = takeVerdict(out.text || '');

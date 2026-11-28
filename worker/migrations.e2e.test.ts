@@ -414,3 +414,18 @@ describe('MIG-030 CR-014: 0013 rebuilds course_group with a PATH kind and loses 
     expect(count(old, 'group_room_seen', 'account_id = 1')).toBe(0);
   });
 });
+
+describe('MIG-032 0014 rebuilds ask_quota with a SPEND scope and loses nothing', () => {
+  it('keeps every DEVICE and IP counter, then accepts one SPEND row per day for the whole service', () => {
+    const t = createTestD1(FILES.filter(f => f < '0014')); const old = t.raw as unknown as Db;
+    const h = (c: string) => c.repeat(64);
+    run(old, "INSERT INTO ask_quota (day, scope, client, used) VALUES ('2026-11-27', 'DEVICE', ?, 3), ('2026-11-28', 'IP', ?, 12)", h('a'), h('b'));
+    expect(() => run(old, "INSERT INTO ask_quota VALUES ('2026-11-28', 'SPEND', ?, 1)", h('0'))).toThrow(/CHECK/);   // before 0014
+    (old as unknown as { exec: (s: string) => void }).exec(fs.readFileSync(path.join(MIGRATIONS, FILES.find(f => f.startsWith('0014'))!), 'utf8'));
+    expect(all(old, 'SELECT day, scope, client, used FROM ask_quota ORDER BY day'))
+      .toEqual([{ day: '2026-11-27', scope: 'DEVICE', client: h('a'), used: 3 }, { day: '2026-11-28', scope: 'IP', client: h('b'), used: 12 }]);
+    run(old, "INSERT INTO ask_quota VALUES ('2026-11-28', 'SPEND', ?, 450)", h('0'));
+    expect(() => run(old, "INSERT INTO ask_quota VALUES ('2026-11-28', 'SPEND', ?, 1)", h('0'))).toThrow(/UNIQUE|PRIMARY/);
+    expect(() => run(old, "INSERT INTO ask_quota VALUES ('2026-11-28', 'SPEND', ?, 1)", h('c'))).toThrow(/CHECK/);
+  });
+});

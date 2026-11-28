@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
-import { CLAUDE_MODEL, DEVICE_PER_DAY, IP_PER_DAY, STEP_MS, StepTimeout, SYSTEM, finish, replyLanguage, safeUrl, usableReply, withTimeout } from './ask.ts';
+import { ALL_PER_DAY, CLAUDE_MODEL, DEVICE_PER_DAY, IP_PER_DAY, SPEND_CAP_MICRO, SPEND_CLIENT, SPEND_LIMIT_MESSAGE, SPEND_WARN_MICRO, STEP_MS, costMicro, crossedLines, StepTimeout, SYSTEM, finish, replyLanguage, safeUrl, usableReply, withTimeout } from './ask.ts';
 import { ASK_WAIT_MS } from '../src/ask.ts';
 import { BLOCKED_HOSTS } from './syllabi.ts';
 import { HANDBOOK_URL, QUESTION_MAX, takeVerdict, type AskResponse, type CorpusPassage } from '../shared/ask.ts';
@@ -445,5 +445,75 @@ describe('time limits: a stuck service never freezes Ask (mocked, no network)', 
     const r = await settle(ask({ question: 'Medicine?' }), STEP_MS.write + 1);
     expect(r.status).toBe(503);
     expect(sent.map(s => s.provider)).toEqual(['anthropic', 'anthropic']);
+  });
+});
+
+// 2026-11-28: Ask stops at $3 of Haiku a day (UTC), counted from Anthropic's token usage in ask_quota scope SPEND
+// (migration 0014); the owner is told once at $2 and once at $3.
+describe('daily spend cap and owner alerts (mocked, no network)', () => {
+  const day = () => new Date().toISOString().slice(0, 10);
+  const spend = () => (raw.prepare(`SELECT used FROM ask_quota WHERE scope = 'SPEND'`).get() as { used: number } | undefined)?.used ?? 0;
+  const setSpend = (micro: number) => raw.prepare(`INSERT OR REPLACE INTO ask_quota (day, scope, client, used) VALUES (?, 'SPEND', ?, ?)`).run(day(), SPEND_CLIENT, micro);
+  let calls: number, mails: { subject: string; to: unknown; from: unknown }[];
+  beforeEach(() => {
+    calls = 0; mails = [];
+    env.AI.gateway = (() => ({ run: async () => { calls++;
+      return Response.json({ content: [{ type: 'text', text: 'VERDICT: NONE\nAnswer [1].' }], usage: { input_tokens: 3000, output_tokens: 300 } }); } })) as never;
+    env = { ...env, ALERT_TO: 'owner@example.com', ALERT_EMAIL: { send: async (m: { subject: string; to: unknown; from: unknown }) => { mails.push(m); return { messageId: 'x' }; } } } as unknown as Env;
+  });
+
+  it('ASK-062 pinned: $3 cap, $2 warning, Haiku price, and the question backstop raised to 10,000', () => {
+    expect([SPEND_CAP_MICRO, SPEND_WARN_MICRO, ALL_PER_DAY]).toEqual([3_000_000, 2_000_000, 10_000]);
+    expect(costMicro(3000, 300)).toBe(450);                       // 3000 x $0.10/M + 300 x $0.50/M = $0.00045
+    expect(costMicro(1, 0)).toBe(1);                              // rounded up, never down
+    expect(crossedLines(1_999_999, 2_000_000)).toEqual(['WARN']);
+    expect(crossedLines(1_000_000, 3_500_000)).toEqual(['WARN', 'CAP']);
+    expect(crossedLines(2_000_000, 2_500_000)).toEqual([]);
+  });
+  it('ASK-063 every answer adds its real cost to one SPEND row for today, retries included', async () => {
+    await ask({ question: 'Medicine?' });
+    expect(spend()).toBe(450);
+    let n = 0;
+    env.AI.gateway = (() => ({ run: async () => { n++;                // first reply unusable but billed, second used
+      return Response.json({ content: [{ type: 'text', text: n === 1 ? 'VERDICT: NON' : 'VERDICT: NONE\nOk [1].' }], usage: { input_tokens: 3000, output_tokens: 300 } }); } })) as never;
+    expect((await ask({ question: 'Medicine?' })).status).toBe(200);
+    expect(spend()).toBe(450 * 3);
+    expect(raw.prepare(`SELECT count(*) AS n FROM ask_quota WHERE scope = 'SPEND'`).get()).toEqual({ n: 1 });
+  });
+  it('ASK-064 at the cap Ask says "back tomorrow" (429), calls no model and does not count the question', async () => {
+    setSpend(SPEND_CAP_MICRO);
+    const r = await ask({ question: 'Medicine?' });
+    expect(r.status).toBe(429);
+    expect(((await r.json()) as { error: string }).error).toBe(SPEND_LIMIT_MESSAGE);
+    expect(calls).toBe(0);
+    expect(raw.prepare(`SELECT count(*) AS n FROM ask_quota WHERE scope = 'DEVICE'`).get()).toEqual({ n: 0 });
+  });
+  it('ASK-065 the owner is emailed exactly once at $2 and once at $3, then Ask stops', async () => {
+    setSpend(SPEND_WARN_MICRO - 100);
+    await ask({ question: 'Medicine?' });                          // crosses $2
+    await ask({ question: 'Medicine?' });                          // still between: no mail
+    expect(mails.map(m => m.subject)).toEqual(['NowWhat: Ask passed $2.00 today']);
+    expect(mails[0]).toMatchObject({ to: 'owner@example.com', from: { email: 'alerts@nowwhat.lk' } });
+    setSpend(SPEND_CAP_MICRO - 100);
+    expect((await ask({ question: 'Medicine?' })).status).toBe(200);   // this answer crosses $3 and is still shown
+    expect(mails.map(m => m.subject)).toEqual(['NowWhat: Ask passed $2.00 today', 'NowWhat: Ask reached the $3.00 daily limit']);
+    expect((await ask({ question: 'Medicine?' })).status).toBe(429);
+    expect(mails).toHaveLength(2);
+  });
+  it('ASK-066 without the email binding the alert is logged; a failing email never fails the answer', async () => {
+    const logged = () => (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(c => String(c[0])).filter(s => s.startsWith('ALERT'));
+    env = { ...env, ALERT_EMAIL: undefined } as Env;
+    setSpend(SPEND_WARN_MICRO - 100);
+    expect((await ask({ question: 'Medicine?' })).status).toBe(200);
+    expect(logged()).toEqual([expect.stringMatching(/^ALERT ask spend WARN: \$2\.00 on \d{4}-\d{2}-\d{2}$/)]);
+    env = { ...env, ALERT_EMAIL: { send: async () => { throw Object.assign(new Error('x'), { code: 'E_SENDER_DOMAIN_NOT_AVAILABLE' }); } } } as unknown as Env;
+    setSpend(SPEND_CAP_MICRO - 100);
+    expect((await ask({ question: 'Medicine?' })).status).toBe(200);
+    expect(logged().at(-1)).toBe('ALERT email failed: E_SENDER_DOMAIN_NOT_AVAILABLE');
+  });
+  it('MIG-031 migration 0014: SPEND rows only for the whole service (64 zeros); unknown scopes still refused', () => {
+    expect(() => raw.prepare(`INSERT INTO ask_quota VALUES (?, 'SPEND', ?, 1)`).run(day(), 'a'.repeat(64))).toThrow();
+    expect(() => raw.prepare(`INSERT INTO ask_quota VALUES (?, 'OTHER', ?, 1)`).run(day(), SPEND_CLIENT)).toThrow();
+    expect(() => raw.prepare(`INSERT INTO ask_quota VALUES (?, 'SPEND', ?, -1)`).run(day(), SPEND_CLIENT)).toThrow();
   });
 });
