@@ -123,7 +123,9 @@ export function App() {
     addEventListener(SESSION_LOST, lost); return () => removeEventListener(SESSION_LOST, lost);
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const [offline, setOffline] = useState(false);              // the check failed for lack of a connection, not for lack of an account
-  const checkAccount = () => { setOffline(false); setChecked(false);
+  const checkAccount = () => { setOffline(false);
+    if (!FEATURES.accounts) { setChecked(true); return; }          // no accounts: nothing to check (shared/features.ts)
+    setChecked(false);
     fetchMe().then(m => m && adopt(m)).catch(() => setOffline(true)).finally(() => setChecked(true)); };
   const [recovery, setRecovery] = useState<{ username: string; code: string } | null>(null);
   const [syncNote, setSyncNote] = useState<string | null>(null);
@@ -190,7 +192,7 @@ export function App() {
   };
   // CR-003: an account comes first. The phone counts as onboarded only once it signs up or logs in (onSignedUp/onLoggedIn),
   // so Back from Create account returns to the Welcome screen instead of being sent straight back to sign-up.
-  const finishIntro = () => go('/signup');
+  const finishIntro = () => { if (FEATURES.accounts) { go('/signup'); return; } setOnboarded(); setOnb(true); go('/about'); };
   const onSave = (p: ProfileInput, e: Extras) => {
     saveProfile(p); saveExtras(e); setProfile(p); setExtras(e);
     if (me?.role === 'STUDENT') void push(p, e);
@@ -206,6 +208,7 @@ export function App() {
   };
 
   // Account screens: a focused flow with Back and no bottom navigation, reachable before and after onboarding.
+  if (!FEATURES.accounts && ['signup', 'login', 'recover', 'saved-code', 'contact'].includes(path)) { go('/'); return null; }
   if (['signup', 'login', 'recover', 'saved-code'].includes(path)) {
     const [, , freshFlag] = route.split('/');                      // /saved-code/new: just signed up (not a reset)
     const titles: Record<string, string> = { signup: t('title.signup'), login: t('title.login'), recover: t('title.recover'), 'saved-code': t('title.savedCode') };
@@ -232,7 +235,7 @@ export function App() {
   if (onboarded && !me && offline) return (
     <div className="shell"><main><div className="card stack" style={{ marginTop: 24 }}><p className="subtitle">{t('app.offline')}</p>
       <button className="btn filled" onClick={checkAccount}>{t('app.retry')}</button></div></main></div>);
-  if (onboarded && !me) { go('/signup'); return null; }
+  if (onboarded && !me && FEATURES.accounts) { go('/signup'); return null; }
   if (me && !me.contact || path === 'contact') return (
     <div className="shell">
       <header className="app-bar">
@@ -243,8 +246,9 @@ export function App() {
     </div>);
 
   // First run
-  if (!onboarded && path !== 'intro') return <div className="shell welcome-shell"><main><Welcome onStart={() => go('/intro')} onLogin={() => go('/login')} setLang={changeLang}
-    onDemo={() => demoLogin().then(m => { adopt(m); setOnboarded(); setOnb(true); go('/paths'); })} /></main></div>;
+  if (!onboarded && path !== 'intro') return <div className="shell welcome-shell"><main><Welcome onStart={() => go('/intro')} onLogin={FEATURES.accounts ? () => go('/login') : null} setLang={changeLang}
+    onDemo={FEATURES.accounts ? () => demoLogin().then(m => { adopt(m); setOnboarded(); setOnb(true); go('/paths'); })
+      : async () => { saveProfile(DEMO_PROFILE); saveExtras(DEMO_EXTRAS); setProfile(DEMO_PROFILE); setExtras(DEMO_EXTRAS); setOnboarded(); setOnb(true); go('/paths'); }} /></main></div>;
   if (!onboarded && path === 'intro') return <div className="shell"><main><Intro onDone={finishIntro} /></main></div>;
   const SENIOR_OK = ['groups', 'group', 'ask', 'me', 'journey', 'alerts'];
   if (!profile && me?.role === 'SENIOR' && !SENIOR_OK.includes(path)) { go(SENIOR_HOME); return null; }
@@ -877,9 +881,11 @@ function Me({ profile, meta, extras, go, onClear, account, lang, setLang, prefs,
         {extras.interests.length > 0 && <div className="have">{extras.interests.map(i => <span key={i}>{t(`interest.${i}` as Key)}</span>)}</div>}
       </section>
       <button className="btn tonal" onClick={() => go('/about')}><Pencil size={18} aria-hidden="true" />{t('me.edit')}</button>
-      <p className="section-label">{t('me.account')}</p>
-      {setAvatar && account.username && <AvatarPicker avatar={avatar} name={account.username} setAvatar={setAvatar} />}
-      <AccountCard account={account} go={go} />
+      {FEATURES.accounts && <>
+        <p className="section-label">{t('me.account')}</p>
+        {setAvatar && account.username && <AvatarPicker avatar={avatar} name={account.username} setAvatar={setAvatar} />}
+        <AccountCard account={account} go={go} />
+      </>}
       <p className="section-label">{t('me.language')}</p>
       <div className="chips" role="radiogroup" aria-label={t('me.language')}>
         {LANGS.map(l => <button key={l.code} className="chip" role="radio" aria-checked={lang === l.code} lang={l.code} onClick={() => setLang(l.code)}>{l.name}</button>)}
@@ -888,8 +894,10 @@ function Me({ profile, meta, extras, go, onClear, account, lang, setLang, prefs,
       <p className="section-label">{t('me.app')}</p>
       {install.canInstall ? <button className="btn tonal" onClick={install.prompt}><Download size={18} aria-hidden="true" />{t('paths.install')}</button>
         : <p className="helper">{install.installed ? t('me.installed') : t('me.howInstall')}</p>}
-      <p className="section-label">{t('ns.label')}</p>
-      {FEATURES.journey && <NotificationSettings prefs={prefs} setPrefs={setPrefs} />}{/* deadline reminders belong to the Journey */}
+      {FEATURES.journey && <>{/* deadline reminders belong to the Journey */}
+        <p className="section-label">{t('ns.label')}</p>
+        <NotificationSettings prefs={prefs} setPrefs={setPrefs} />
+      </>}
       <p className="section-label">{t('me.privacy')}</p>
       <p className="body-m muted" style={{ margin: 0 }}>{account.username ? t('me.privAccount') : t('me.privLocal')}</p>
       <button className="btn text" style={{ alignSelf: 'flex-start', color: 'var(--danger)' }} onClick={onClear}><Trash2 size={18} aria-hidden="true" />

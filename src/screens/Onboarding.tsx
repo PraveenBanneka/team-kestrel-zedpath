@@ -19,7 +19,7 @@ export function Logo({ size = 72 }: { size?: number }) {
 }
 
 // ---------------------------------------------------------------- Welcome
-export function Welcome({ onStart, onLogin, onDemo, setLang }: { onStart: () => void; onLogin: () => void; onDemo: () => Promise<void>; setLang: (l: Lang) => void }) {
+export function Welcome({ onStart, onLogin, onDemo, setLang }: { onStart: () => void; onLogin: (() => void) | null; onDemo: () => Promise<void>; setLang: (l: Lang) => void }) {
   const [demoBusy, setDemoBusy] = useState(false), [demoErr, setDemoErr] = useState<string | null>(null);
   const demo = () => { setDemoBusy(true); setDemoErr(null); onDemo().catch(e => { setDemoErr((e as Error).message); setDemoBusy(false); }); };
   const reduce = useReducedMotion();
@@ -48,9 +48,9 @@ export function Welcome({ onStart, onLogin, onDemo, setLang }: { onStart: () => 
               onClick={() => setLang(l.code)}><span className="big">{l.name}</span>
               <span className="soon">{getLang() === l.code ? <><Check size={12} aria-hidden="true" /> {t('welcome.picked')}</> : '\u00a0'}</span></button>))}
         </div>
-        <button className="btn outline-white" onClick={onStart}>{t('welcome.create')}</button>
-        <button className="btn text on-aurora" onClick={onLogin}>{t('welcome.login')}</button>
-        <p className="fineprint">{t('welcome.fine')}</p>
+        <button className="btn outline-white" onClick={onStart}>{t(onLogin ? 'welcome.create' : 'welcome.start')}</button>
+        {onLogin && <button className="btn text on-aurora" onClick={onLogin}>{t('welcome.login')}</button>}
+        <p className="fineprint">{t(onLogin ? 'welcome.fine' : 'welcome.fineLocal')}</p>   {/* no login offered = no accounts (shared/features.ts) */}
         <p className="team-line">{t('welcome.team')}</p>
       </motion.div>
     </div>

@@ -4,13 +4,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
 import { normaliseCode } from './account.ts';
 import { INTERESTS, RECOVERY_RE, type Extras, type MeResponse, type SignupResponse } from '../shared/account.ts';
 import type { ProfileInput } from '../shared/api.ts';
 import { CONSENT_VERSION } from '../shared/contact.ts';
+// These tests exercise accounts / Journey / Groups, which are switched off for users (shared/features.ts): switch them on here.
+vi.mock('../shared/features.ts', async () => ({ ...(await vi.importActual<typeof import('../shared/features.ts')>('../shared/features.ts')),
+  FEATURES: { journey: true, groups: true, accounts: true } }));
+
 const CONTACT = { fullName: 'Test Student', email: 'student@example.com', mobile: '0712345678', birthDate: '2006-05-01' };
 
 const key = (s: string) => createHash('sha256').update(s).digest('hex');      // stands in for the phone's PBKDF2 key

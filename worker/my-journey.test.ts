@@ -13,7 +13,7 @@ import { JOURNEY_STEP_IDS, stepWindow, noticeTickable, type MyJourney } from '..
 import type { MeResponse } from '../shared/account.ts';
 // These tests exercise Journey / Groups, which are switched off for users (shared/features.ts): switch them on here.
 vi.mock('../shared/features.ts', async () => ({ ...(await vi.importActual<typeof import('../shared/features.ts')>('../shared/features.ts')),
-  FEATURES: { journey: true, groups: true } }));
+  FEATURES: { journey: true, groups: true, accounts: true } }));
 
 
 const CONTACT = { fullName: 'Test Student', email: 'student@example.com', mobile: '0712345678', birthDate: '2006-05-01' };
