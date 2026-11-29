@@ -4,10 +4,14 @@
 // The email and mobile are placeholders and are never contacted.
 // Never a password (security audit run-1, lead 1/5): a prefilled password would be public. The student types their own.
 export { DEMO_USERNAME, DEMO_CONTACT, DEMO_PROFILE, DEMO_EXTRAS } from '../shared/demo-data.ts';
+import { FEATURES } from '../shared/features.ts';
 
 const KEY = 'zedpath.demo';
 
 export function demoOn(): boolean {
+  // Praveen 2026-11-29 ("Remove the demo", then "Hide" for this link): the simple site (accounts off, shared/features.ts)
+  // ignores ?demo=kasun entirely, so no visitor ever sees the sample student prefilled, even from an old saved link.
+  if (!FEATURES.accounts) return false;
   try {
     if (/[?&#/]demo=kasun/i.test(location.href)) localStorage.setItem(KEY, '1');      // before or after the #
     return localStorage.getItem(KEY) === '1';

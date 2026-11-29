@@ -9,6 +9,14 @@ import { USERNAME_RE } from '../shared/account.ts';
 
 describe('demo mode', () => {
   it('is off by default (no ?demo=kasun link, or no browser storage)', () => expect(demoOn()).toBe(false));
+  it('TC-159 stays off on the simple site even with the ?demo=kasun link and a remembered flag (accounts off)', () => {
+    const store = new Map<string, string>([['zedpath.demo', '1']]);
+    const g = globalThis as unknown as { location?: unknown; localStorage?: unknown };
+    const saved = { location: g.location, localStorage: g.localStorage };
+    g.location = { href: 'https://nowwhat.lk/?demo=kasun#/about' };
+    g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+    try { expect(demoOn()).toBe(false); } finally { g.location = saved.location; g.localStorage = saved.localStorage; }
+  });
   it('prefills only details the server accepts', () => {
     expect(USERNAME_RE.test(DEMO_USERNAME)).toBe(true);
     expect(parseContact(DEMO_CONTACT, CONSENT_VERSION, '2026-10-11').ok).toBe(true);
