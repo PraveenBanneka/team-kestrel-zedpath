@@ -3,7 +3,7 @@
 ## Current state (update at end of every session)
 - **Date:** 2026-10-11 (Gate 3 final submission day)
 - **Cloudflare:** pinned to **Stacklineops@gmail.com's Account** (`e6474e41...`). LIVE at
-  Live (workers.dev + nowwhat.lk, www.nowwhat.lk once delegated) = version **7fc422c9**; before that **98f32e22** (NowWhat; Haiku-only Ask with $3/day cap; Journey + Groups hidden). Previously **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
+  Live (workers.dev + nowwhat.lk, www.nowwhat.lk once delegated) = version **aa19e687** (simple site: no accounts); before that **7fc422c9** (NowWhat; Haiku-only Ask with $3/day cap; Journey + Groups hidden). Previously **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
   ZedPath's resources on that account (other projects must NEVER reuse these names or touch them):
   Worker `zedpath` · D1 `zedpath` (59e854ed...) · Vectorize `zedpath-ask` · AI Gateway `zedpath` · Rate-limit
   namespaces 1001/1002 · secrets GEMINI_API_KEY, PEPPER · workers.dev subdomain (shared by the account).
@@ -532,3 +532,12 @@ Praveen's walkthrough video (08:50) plus three messages ("remove the resit A/L o
   7fc422c9; checked: workers.dev page 200, /api/health 200, /api/journey 404, title NowWhat.
 - Lesson: any change to routes/custom domains must keep "workers_dev": true; check the deploy output lists the
   workers.dev URL. Rollback target a0e89a15.
+
+## 2026-11-29: aa19e687 LIVE (Praveen's GO): accounts off (simple site), nav tabs spread evenly
+- shared/features.ts accounts: false (commit 9072147): /auth/* and /me, /me/* -> 404; Welcome -> intro -> "Enter my
+  results" (phone only); "Try the demo" local; Account section and empty Notifications heading gone from Me.
+  Existing account rows untouched (deleting them would be irreversible: needs Praveen's explicit GO).
+- Nav: one equal column per tab (b86cf05).
+- Live checks: page 200, /api/health + /api/meta 200, POST /api/auth/demo + /api/auth/signup 404, /api/me 404,
+  Ask with results 200 in 4.8 s; phone-size flow on the live site: welcome shows "Enter my results", demo -> #/paths,
+  no account card on Me, #/signup -> #/. Rollback target 7fc422c9. nowwhat.lk still waiting for .lk delegation.
