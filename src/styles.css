@@ -318,7 +318,8 @@ details.exact p { margin: 0; color: var(--ink-2); }
 .btn.text.on-aurora { color: #fff; align-self: center; text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- Ask NowWhat */
-.bottom-nav { grid-template-columns: repeat(5, 1fr); }
+/* One equal column per tab, however many are switched on (shared/features.ts): 3 today, 5 with Journey and Groups. */
+.bottom-nav { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .ic-lg.aurora { color: #fff; }
 .bubble-q { align-self: flex-end; max-width: 85%; padding: 12px 16px; border-radius: 20px 20px 6px 20px; background: linear-gradient(135deg, var(--brand-500), var(--brand));
   color: #fff; font-size: 15px; line-height: 21px; box-shadow: var(--shadow-brand); }
@@ -664,7 +665,7 @@ img.person-avatar { object-fit: cover; background: var(--surface-2); }
   .shell.has-nav { --rail: 232px; padding-left: var(--rail); transition: padding-left .22s ease; }
   .shell.has-nav.nav-closed { --rail: 84px; }
   .bottom-nav { top: 0; bottom: 0; left: 0; right: auto; width: var(--rail); max-width: none; margin: 0; border-radius: 0; grid-template-columns: 1fr;
-    grid-auto-rows: min-content; align-content: start; gap: 6px; padding: 76px 12px 16px; box-shadow: 1px 0 0 var(--line); overflow: hidden; transition: width .22s ease; }
+    grid-auto-flow: row; grid-auto-rows: min-content; align-content: start; gap: 6px; padding: 76px 12px 16px; box-shadow: 1px 0 0 var(--line); overflow: hidden; transition: width .22s ease; }
   .nav-open .bottom-nav a { flex-direction: row; justify-content: flex-start; gap: 14px; padding: 0 16px; font-size: 15px; line-height: 20px; white-space: nowrap; }
   .nav-open .bottom-nav a .nav-count { position: static; margin-left: auto; }
   .nav-closed .bottom-nav a .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
