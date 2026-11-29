@@ -19,9 +19,9 @@ export function Logo({ size = 72 }: { size?: number }) {
 }
 
 // ---------------------------------------------------------------- Welcome
-export function Welcome({ onStart, onLogin, onDemo, setLang }: { onStart: () => void; onLogin: (() => void) | null; onDemo: () => Promise<void>; setLang: (l: Lang) => void }) {
+export function Welcome({ onStart, onLogin, onDemo, setLang }: { onStart: () => void; onLogin: (() => void) | null; onDemo: (() => Promise<void>) | null; setLang: (l: Lang) => void }) {
   const [demoBusy, setDemoBusy] = useState(false), [demoErr, setDemoErr] = useState<string | null>(null);
-  const demo = () => { setDemoBusy(true); setDemoErr(null); onDemo().catch(e => { setDemoErr((e as Error).message); setDemoBusy(false); }); };
+  const demo = () => { if (!onDemo) return; setDemoBusy(true); setDemoErr(null); onDemo().catch(e => { setDemoErr((e as Error).message); setDemoBusy(false); }); };
   const reduce = useReducedMotion();
   const rise = (d: number) => ({ initial: reduce ? false : { opacity: 0, y: 18 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.5, delay: d, ease: [0.2, 0.8, 0.2, 1] as const } });
   return (
@@ -32,14 +32,20 @@ export function Welcome({ onStart, onLogin, onDemo, setLang }: { onStart: () => 
         <motion.p className="lead" {...rise(0.16)}>{t('welcome.lead')}</motion.p>
         <motion.p className="subtitle" {...rise(0.24)}>{t('welcome.body')}</motion.p>
       </div>
-      {/* Praveen 2026-10-23 (screen recording): Try the demo comes first and stands out, because a judge clicks the first
-          thing they see; choosing a language only selects it, and the demo (or a new account) opens in that language. */}
+      {/* Praveen 2026-10-23 (screen recording): the first action stands out, because people tap the first thing they see;
+          choosing a language only selects it. 2026-11-29 ("Remove the demo"): with no demo, "Enter my results" takes its
+          place as the main button. */}
       <motion.div className="stack welcome-actions" style={{ gap: 12 }} {...rise(0.34)}>
-        <button className={`demo-cta ${reduce ? '' : 'pulse'}`} onClick={demo} disabled={demoBusy}>
+        {onDemo ? <button className={`demo-cta ${reduce ? '' : 'pulse'}`} onClick={demo} disabled={demoBusy}>
           <Sparkles size={24} aria-hidden="true" />
           <span className="grow"><b>{demoBusy ? t('welcome.demoBusy') : t('welcome.demo')}</b><small>{t('welcome.demoSub')}</small></span>
           <ChevronRight size={22} aria-hidden="true" />
         </button>
+        : <button className={`demo-cta ${reduce ? '' : 'pulse'}`} onClick={onStart}>
+          <Sparkles size={24} aria-hidden="true" />
+          <span className="grow"><b>{t('welcome.start')}</b><small>{t('welcome.startSub')}</small></span>
+          <ChevronRight size={22} aria-hidden="true" />
+        </button>}
         {demoErr && <p className="fineprint" role="alert">{demoErr}</p>}
         <p className="section-label" id="lang-h">{t('welcome.choose')}</p>
         <div className="lang-grid" role="radiogroup" aria-labelledby="lang-h">
@@ -48,7 +54,7 @@ export function Welcome({ onStart, onLogin, onDemo, setLang }: { onStart: () => 
               onClick={() => setLang(l.code)}><span className="big">{l.name}</span>
               <span className="soon">{getLang() === l.code ? <><Check size={12} aria-hidden="true" /> {t('welcome.picked')}</> : '\u00a0'}</span></button>))}
         </div>
-        <button className="btn outline-white" onClick={onStart}>{t(onLogin ? 'welcome.create' : 'welcome.start')}</button>
+        {onDemo && <button className="btn outline-white" onClick={onStart}>{t(onLogin ? 'welcome.create' : 'welcome.start')}</button>}
         {onLogin && <button className="btn text on-aurora" onClick={onLogin}>{t('welcome.login')}</button>}
         <p className="fineprint">{t(onLogin ? 'welcome.fine' : 'welcome.fineLocal')}</p>   {/* no login offered = no accounts (shared/features.ts) */}
         <p className="team-line">{t('welcome.team')}</p>

@@ -247,8 +247,7 @@ export function App() {
 
   // First run
   if (!onboarded && path !== 'intro') return <div className="shell welcome-shell"><main><Welcome onStart={() => go('/intro')} onLogin={FEATURES.accounts ? () => go('/login') : null} setLang={changeLang}
-    onDemo={FEATURES.accounts ? () => demoLogin().then(m => { adopt(m); setOnboarded(); setOnb(true); go('/paths'); })
-      : async () => { saveProfile(DEMO_PROFILE); saveExtras(DEMO_EXTRAS); setProfile(DEMO_PROFILE); setExtras(DEMO_EXTRAS); setOnboarded(); setOnb(true); go('/paths'); }} /></main></div>;
+    onDemo={FEATURES.accounts ? () => demoLogin().then(m => { adopt(m); setOnboarded(); setOnb(true); go('/paths'); }) : null} /></main></div>;   {/* Praveen 2026-11-29: no demo on the simple site */}
   if (!onboarded && path === 'intro') return <div className="shell"><main><Intro onDone={finishIntro} /></main></div>;
   const SENIOR_OK = ['groups', 'group', 'ask', 'me', 'journey', 'alerts'];
   if (!profile && me?.role === 'SENIOR' && !SENIOR_OK.includes(path)) { go(SENIOR_HOME); return null; }
