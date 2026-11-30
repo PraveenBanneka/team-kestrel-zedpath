@@ -3,7 +3,7 @@
 ## Current state (update at end of every session)
 - **Date:** 2026-10-11 (Gate 3 final submission day)
 - **Cloudflare:** pinned to **Stacklineops@gmail.com's Account** (`e6474e41...`). LIVE at
-  Live (workers.dev + nowwhat.lk, www.nowwhat.lk once delegated) = version **8bffade1** (simple site, no demo, email binding); before that **2505b28e** (NowWhat; Haiku-only Ask with $3/day cap; Journey + Groups hidden). Previously **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
+  Live (workers.dev + nowwhat.lk, www.nowwhat.lk once delegated) = version **fe146f6d** (simple site, SEO quick wins); before that **8bffade1** (NowWhat; Haiku-only Ask with $3/day cap; Journey + Groups hidden). Previously **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
   ZedPath's resources on that account (other projects must NEVER reuse these names or touch them):
   Worker `zedpath` · D1 `zedpath` (59e854ed...) · Vectorize `zedpath-ask` · AI Gateway `zedpath` · Rate-limit
   namespaces 1001/1002 · secrets GEMINI_API_KEY, PEPPER · workers.dev subdomain (shared by the account).
@@ -552,3 +552,14 @@ Praveen's walkthrough video (08:50) plus three messages ("remove the resit A/L o
 - Live: "How much is the Mahapola scholarship?" cites R103 in English; Sinhala and Tamil answer in their language citing R103.
 - Lesson: any change to data/routes or the handbook corpus needs build-corpus -> embed-corpus -> vectorize upsert.
 - Open: test alert email needs Praveen's Gmail address once (verified destination); nowwhat.lk live on Cloudflare.
+
+## 2026-11-30: fe146f6d LIVE (Praveen's GO): SEO quick wins; alerts email tested; SEO skills installed
+- Deploy fe146f6d: canonical (to the domain), preview card + og.png, JSON-LD WebSite/WebApplication, fallback text in #root,
+  robots.txt, sitemap.xml, llms.txt. Live check via workers.dev: all 200 with the right content types; canonical present.
+- Alerts: destination address added and verified by Praveen; test email sent from alerts@ the domain (queued OK).
+  Praveen may switch the address later: re-verify + `wrangler secret put ALERT_TO` (both must match).
+- 8 SEO skills from AgriciDaniel/claude-seo installed in project scope only (instructions, pinned 5d7d85e; no hook,
+  no global install, no scripts). See .claude/skills/SEO_SKILLS_SOURCE.md.
+- Found: this laptop's network (FortiGate firewall) intercepts TLS for the new domain and serves a Fortinet block page;
+  public DNS (DoH) points correctly to Cloudflare. Praveen to check on mobile data and request FortiGuard category Education.
+- Next: programmatic SEO pages (sample first), Google Search Console (DNS TXT, GO-gated). Rollback target 8bffade1.
