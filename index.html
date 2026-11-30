@@ -4,7 +4,27 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#2A4A7F" />
-    <meta name="description" content="NowWhat: every path your A/L results can reach, with sources. Free, in Sinhala, Tamil and English." />
+    <title>NowWhat: every path your A/L results can reach | Sri Lanka</title>
+    <meta name="description" content="Enter your A/L results and see the state university courses you can reach, from 5 years of official district cut-offs, plus private degrees, diplomas, job exams and scholarships. Free, with sources, in Sinhala, Tamil and English." />
+    <!-- One address for search engines: workers.dev serves the same app (Android build, fallback) and points here. -->
+    <link rel="canonical" href="https://nowwhat.lk/" />
+    <!-- Link previews (WhatsApp, Facebook, X): SEO quick wins, 2026-11-30 -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="NowWhat" />
+    <meta property="og:url" content="https://nowwhat.lk/" />
+    <meta property="og:title" content="NowWhat: every path your A/L results can reach" />
+    <meta property="og:description" content="State universities, private degrees, diplomas, job exams and scholarships, from your results. Free, with sources, in Sinhala, Tamil and English." />
+    <meta property="og:image" content="https://nowwhat.lk/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="NowWhat: every path your A/L results can reach" />
+    <meta property="og:locale" content="en_LK" />
+    <meta property="og:locale:alternate" content="si_LK" />
+    <meta property="og:locale:alternate" content="ta_LK" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="NowWhat: every path your A/L results can reach" />
+    <meta name="twitter:description" content="State universities, private degrees, diplomas, job exams and scholarships, from your results. Free, with sources." />
+    <meta name="twitter:image" content="https://nowwhat.lk/og.png" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -12,10 +32,36 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Noto+Sans+Sinhala:wght@400;500;600&family=Noto+Sans+Tamil:wght@400;500;600&display=swap" />
-    <title>NowWhat</title>
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        { "@type": "WebSite", "@id": "https://nowwhat.lk/#website", "url": "https://nowwhat.lk/", "name": "NowWhat",
+          "description": "Every path a Sri Lankan student's A/L results can reach, with official sources.", "inLanguage": ["en", "si", "ta"] },
+        { "@type": "WebApplication", "@id": "https://nowwhat.lk/#app", "name": "NowWhat", "url": "https://nowwhat.lk/",
+          "applicationCategory": "EducationalApplication", "operatingSystem": "Any (web browser)", "isAccessibleForFree": true,
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "LKR" }, "inLanguage": ["en", "si", "ta"],
+          "audience": { "@type": "EducationalAudience", "educationalRole": "student", "geographicArea": { "@type": "Country", "name": "Sri Lanka" } } }
+      ]
+    }
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- What search engines and no-JavaScript visitors see; the app replaces it on load (React createRoot). Plain facts only. -->
+    <div id="root">
+      <main style="font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; line-height: 1.5">
+        <h1>NowWhat: every path your A/L results can reach</h1>
+        <p>Enter your A/L results once and see what you can do next in Sri Lanka:</p>
+        <ul>
+          <li>State university courses marked Very likely, Possible or Unlikely, from five years of official district cut-offs (never a promise).</li>
+          <li>Private degrees, higher diplomas, professional qualifications, job exams, vocational training and study abroad.</li>
+          <li>Scholarships and loans such as Mahapola, the bursary and the interest-free student loan.</li>
+          <li>Ask questions in Sinhala, Tamil or English and get answers with the official source (UGC handbook).</li>
+        </ul>
+        <p>Free. No account needed: your results stay on your phone. NowWhat is independent and not affiliated with the University Grants Commission.</p>
+        <noscript><p>NowWhat needs JavaScript to show your paths. Please turn it on, or open it in Chrome.</p></noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

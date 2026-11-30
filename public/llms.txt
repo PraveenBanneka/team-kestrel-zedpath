@@ -1,0 +1,14 @@
+# NowWhat
+
+> Free web app for Sri Lankan students after their A/L (Advanced Level) results. A student enters their stream, district,
+> Z-score and subject grades once and sees every path they can reach. Every number links to its official source.
+
+- State university courses for the 2025/26 intake, marked Very likely, Possible or Unlikely from five years of official
+  district cut-offs published by the University Grants Commission (UGC). These describe past cut-offs, never a promise.
+- Other paths: private degrees, higher diplomas, professional qualifications, government job exams, vocational training,
+  study abroad, and scholarships and loans (Mahapola, bursary, interest-free student loan).
+- "Ask NowWhat" answers questions in Sinhala, Tamil or English using only the UGC handbook 2025/26 and NowWhat's verified
+  path records, with citations.
+- No account; results are kept on the student's phone. Independent; not affiliated with the UGC.
+
+Site: https://nowwhat.lk/

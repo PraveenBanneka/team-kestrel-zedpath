@@ -1,0 +1,6 @@
+# NowWhat: everything is public except the API.
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://nowwhat.lk/sitemap.xml
