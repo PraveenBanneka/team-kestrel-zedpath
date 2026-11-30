@@ -571,3 +571,5 @@ Praveen's walkthrough video (08:50) plus three messages ("remove the resit A/L o
 - Verified live on workers.dev: /courses/, two course pages, sitemap.xml, /, /api/health all 200; Medicine Colombo shows 2.2721.
 - Next: Search Console (Praveen signs in with stacklineops, sends TXT value; DNS record needs GO), then submit sitemap.
   Later: paths pages (routes), Sinhala/Tamil page text.
+- Search Console: Praveen verified nowwhat.lk (Domain property, account stacklineops) via Google's Cloudflare one-click;
+  the google-site-verification TXT record is on the apex (checked via public DNS). Next: submit sitemap.xml.
