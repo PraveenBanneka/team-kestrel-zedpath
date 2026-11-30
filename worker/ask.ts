@@ -142,10 +142,10 @@ export function usableReply(raw: string): boolean {
  * Every outside call in Ask gets a time limit (Praveen 2026-11-28: the live bot hung with no reply; none of the calls below
  * had one, so one stuck service froze the student's screen with no error). On expiry the step is logged by name, so the
  * Worker's logs say which service stalled, and the student gets "busy, try again" instead of an endless wait.
- * Writing the answer allows at most two Haiku attempts inside STEP_MS.write, so the worst case is embed + 2 searches +
- * write = 58 s, under the 65 s a phone waits (src/ask.ts ASK_WAIT_MS).
+ * Writing the answer allows at most two Haiku attempts inside STEP_MS.write. The searches run side by side, so the worst
+ * case is translate (Sinhala/Tamil only) + embed + search + write = 59 s, under the 65 s a phone waits (src/ask.ts ASK_WAIT_MS).
  */
-export const STEP_MS = { embed: 8000, search: 5000, claude: 20000, write: 40000 } as const;
+export const STEP_MS = { translate: 6000, embed: 8000, search: 5000, claude: 20000, write: 40000 } as const;
 export class StepTimeout extends Error {}
 export const withTimeout = <T>(p: Promise<T>, ms: number, step: string): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -199,6 +199,34 @@ export async function alertOwner(env: Env, kind: 'WARN' | 'CAP', total: number, 
     await env.ALERT_EMAIL.send({ from: { email: 'alerts@nowwhat.lk', name: 'NowWhat alerts' }, to: env.ALERT_TO, subject, text });
   } catch (e) { console.error(`ALERT email failed: ${(e as { code?: string }).code ?? e}`); }   // never fails the student's answer
 }
+
+/**
+ * Sinhala and Tamil questions also search with an English rewrite (live 28 Nov 2026: "What is Mahapola?" found the
+ * handbook page in English but scored under MIN_SCORE in Sinhala and Tamil, so Ask said "not found"). The index is the
+ * English handbook, and same-language matches score higher. Haiku writes only a short search query here, never an answer;
+ * on any failure the original question is searched alone, exactly as before (safe default).
+ */
+export const SEARCH_QUERY_PROMPT = 'Rewrite the student\'s question as a short English search query for the Sri Lankan UGC university admission handbook. Keep names of schemes, courses and universities. Reply with the query only.';
+export async function englishSearchQuery(env: Env, question: string): Promise<{ query: string | null; micro: number }> {
+  if (!env.ANTHROPIC_API_KEY) return { query: null, micro: 0 };
+  try {
+    const r = await withTimeout(env.AI.gateway(GATEWAY_ID).run({ provider: 'anthropic', endpoint: 'v1/messages',
+      headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      query: { model: CLAUDE_MODEL, max_tokens: 80, system: SEARCH_QUERY_PROMPT, thinking: { type: 'disabled' },
+        messages: [{ role: 'user', content: question }] } }), STEP_MS.translate, 'translate');
+    if (!r.ok) { console.error(`ask: translate -> ${r.status}`); return { query: null, micro: 0 }; }
+    const j = await r.json() as { content?: { type?: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
+    const micro = costMicro(j.usage?.input_tokens ?? 0, j.usage?.output_tokens ?? 0);
+    const query = (j.content ?? []).filter(p => p.type === 'text').map(p => p.text ?? '').join(' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+    return { query: /[a-z]/i.test(query) ? query : null, micro };       // must be English text to help the English index
+  } catch (e) { console.error(`ask: ${e}`); return { query: null, micro: 0 }; }
+}
+/** Merges search results: each page once, with its best score, best first. */
+export const mergeMatches = (lists: VectorizeMatch[][], limit: number): VectorizeMatch[] => {
+  const best = new Map<string, VectorizeMatch>();
+  for (const m of lists.flat()) if (!best.has(m.id) || best.get(m.id)!.score < m.score) best.set(m.id, m);
+  return [...best.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+};
 
 /** One Haiku call through the AI Gateway (Anthropic Messages API). `retry` says whether a second try could help;
  *  `micro` is what the call cost (0 when Anthropic returned no usage, e.g. an error). */
@@ -316,25 +344,29 @@ askRoutes.post('/ask', async c => {
 
   // 1. Find the passages closest in meaning (works across English, Sinhala and Tamil).
   //    With qualifying achievements, the special-intake section is looked up too, so the answer can cite it.
+  //    A Sinhala or Tamil question is also searched as an English rewrite (englishSearchQuery).
   const special = extras ? specialIntakeHint(extras).applies : false;
-  let emb: { data?: number[][] }, found: VectorizeMatches, extra: VectorizeMatch[];
+  const localScript = SINHALA.test(question) || TAMIL.test(question);
+  const rewrite = localScript ? await englishSearchQuery(c.env, question) : { query: null, micro: 0 };
+  const texts = [question, ...(rewrite.query ? [rewrite.query] : []), ...(special ? [SPECIAL_INTAKE_Q] : [])];
+  let found: VectorizeMatch[];
   try {
-    emb = await withTimeout(c.env.AI.run(EMBED_MODEL as Parameters<Ai['run']>[0], { text: special ? [question, SPECIAL_INTAKE_Q] : [question] } as never) as Promise<{ data?: number[][] }>,
+    const emb = await withTimeout(c.env.AI.run(EMBED_MODEL as Parameters<Ai['run']>[0], { text: texts } as never) as Promise<{ data?: number[][] }>,
       STEP_MS.embed, 'embedding');
-    const vector = emb.data?.[0];
-    if (!vector) return err(c, 503, 'Ask NowWhat is busy. Try again in a minute');
-    found = await withTimeout(c.env.ASK_INDEX.query(vector, { topK: TOP_K, returnMetadata: 'all' }), STEP_MS.search, 'search');
-    extra = special && emb.data?.[1] ? (await withTimeout(c.env.ASK_INDEX.query(emb.data[1], { topK: 2, returnMetadata: 'all' }), STEP_MS.search, 'search 2')).matches : [];
+    const vectors = emb.data ?? [];
+    if (!vectors[0]) return err(c, 503, 'Ask NowWhat is busy. Try again in a minute');
+    const lists = await withTimeout(Promise.all(vectors.map((v, i) =>
+      c.env.ASK_INDEX.query(v, { topK: special && i === vectors.length - 1 ? 2 : TOP_K, returnMetadata: 'all' }).then(r => r.matches))), STEP_MS.search, 'search');
+    found = mergeMatches(lists, TOP_K + (special ? 2 : 0));
   } catch (e) { console.error(`ask: ${e}`); return err(c, 503, 'Ask NowWhat is busy. Try again in a minute'); }
-  const passages = [...found.matches, ...extra.filter(m => !found.matches.some(f => f.id === m.id))].filter(m => m.score >= MIN_SCORE && m.metadata)
+  const passages = found.filter(m => m.score >= MIN_SCORE && m.metadata)
     .map(m => ({ id: m.id, ...(m.metadata as unknown as Omit<CorpusPassage, 'id'>) }));
 
   // 2. Facts about the courses involved, for this student, from NowWhat's own engine; and the next steps (CR-004).
-  const codes = coursesFor(question, passages);
+  const codes = coursesFor(rewrite.query ? `${question} ${rewrite.query}` : question, passages);
   const facts = [...engineFacts(codes, profile), ...extrasFacts(extras)];
   const actions = askActions(question, codes, profile);
 
-  const localScript = SINHALA.test(question) || TAMIL.test(question);
   if (passages.length === 0 && facts.length === 0 && !localScript && !aboutAssistant(question)) {
     return c.json({ answer: NOT_FOUND, citations: [], engineFacts: [], verdict: 'NOT_FOUND', actions: [], answeredAt: new Date().toISOString() } satisfies AskResponse);
   }
@@ -346,8 +378,9 @@ askRoutes.post('/ask', async c => {
     `${facts.length ? facts.map(f => `- ${f}`).join('\n') : '- none (the student has not entered results, or no course is involved)'}\n\n` +
     `Sources:\n${sources || '(no relevant sources found)'}`;
   const out = await generate(c.env, userText);
-  if (out.micro > 0) {
-    const day = utcDay(), { before, after } = await addSpend(c.env.DB, day, out.micro);
+  const spent = out.micro + rewrite.micro;                              // the answer and, for Sinhala/Tamil, the search rewrite
+  if (spent > 0) {
+    const day = utcDay(), { before, after } = await addSpend(c.env.DB, day, spent);
     for (const kind of crossedLines(before, after)) await background(c, alertOwner(c.env, kind, after, day));
   }
   if ('status' in out) return err(c, out.status === 429 ? 429 : 503, out.status === 429

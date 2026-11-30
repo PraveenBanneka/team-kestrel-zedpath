@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
-import { ALL_PER_DAY, CLAUDE_MODEL, DEVICE_PER_DAY, IP_PER_DAY, SPEND_CAP_MICRO, SPEND_CLIENT, SPEND_LIMIT_MESSAGE, SPEND_WARN_MICRO, STEP_MS, costMicro, crossedLines, StepTimeout, SYSTEM, finish, replyLanguage, safeUrl, usableReply, withTimeout } from './ask.ts';
+import { ALL_PER_DAY, CLAUDE_MODEL, SEARCH_QUERY_PROMPT, englishSearchQuery, mergeMatches, DEVICE_PER_DAY, IP_PER_DAY, SPEND_CAP_MICRO, SPEND_CLIENT, SPEND_LIMIT_MESSAGE, SPEND_WARN_MICRO, STEP_MS, costMicro, crossedLines, StepTimeout, SYSTEM, finish, replyLanguage, safeUrl, usableReply, withTimeout } from './ask.ts';
 import { ASK_WAIT_MS } from '../src/ask.ts';
 import { BLOCKED_HOSTS } from './syllabi.ts';
 import { HANDBOOK_URL, QUESTION_MAX, takeVerdict, type AskResponse, type CorpusPassage } from '../shared/ask.ts';
@@ -313,7 +313,7 @@ describe('Claude Haiku 5.5 writes every answer (mocked gateway, no network)', ()
     await ask({ question: 'සිංහල බැරිද?', lang: 'en' });
     await ask({ question: 'தமிழில் பதில் சொல்ல முடியுமா?', lang: 'en' });
     await ask({ question: 'Can you speak Sinhala?', lang: 'si' });
-    const texts = sent.filter(s => s.provider === 'anthropic').map(s => (s.query.messages as { content: string }[])[0].content);
+    const texts = sent.filter(s => s.provider === 'anthropic' && s.query.system !== SEARCH_QUERY_PROMPT).map(s => (s.query.messages as { content: string }[])[0].content);
     expect(texts.map(x => x.match(/^Reply language: (\w+)$/m)?.[1])).toEqual(['Sinhala', 'Tamil', 'Sinhala']);
     expect(replyLanguage('What is Mahapola?', 'English')).toBe('English');
   });
@@ -412,9 +412,9 @@ describe('time limits: a stuck service never freezes Ask (mocked, no network)', 
     return p;
   };
 
-  it('ASK-056 pinned limits: the server worst case (58 s) stays under the time the phone waits', () => {
-    expect(STEP_MS).toEqual({ embed: 8000, search: 5000, claude: 20000, write: 40000 });
-    expect(STEP_MS.embed + 2 * STEP_MS.search + STEP_MS.write).toBeLessThan(ASK_WAIT_MS);
+  it('ASK-056 pinned limits: the server worst case (59 s) stays under the time the phone waits', () => {
+    expect(STEP_MS).toEqual({ translate: 6000, embed: 8000, search: 5000, claude: 20000, write: 40000 });
+    expect(STEP_MS.translate + STEP_MS.embed + STEP_MS.search + STEP_MS.write).toBeLessThan(ASK_WAIT_MS);
     expect(ASK_WAIT_MS).toBe(65000);
   });
   it('ASK-057 withTimeout passes a quick result through, and names the step when it runs out', async () => {
@@ -515,5 +515,57 @@ describe('daily spend cap and owner alerts (mocked, no network)', () => {
     expect(() => raw.prepare(`INSERT INTO ask_quota VALUES (?, 'SPEND', ?, 1)`).run(day(), 'a'.repeat(64))).toThrow();
     expect(() => raw.prepare(`INSERT INTO ask_quota VALUES (?, 'OTHER', ?, 1)`).run(day(), SPEND_CLIENT)).toThrow();
     expect(() => raw.prepare(`INSERT INTO ask_quota VALUES (?, 'SPEND', ?, -1)`).run(day(), SPEND_CLIENT)).toThrow();
+  });
+});
+
+// 2026-11-30: Sinhala and Tamil questions also search the English handbook with an English rewrite from Haiku
+// (live 28 Nov: Mahapola found in English, "not found" in Sinhala and Tamil).
+describe('Sinhala / Tamil questions search with an English rewrite (mocked, no network)', () => {
+  type Sent = { provider: string; query: { system?: string; messages?: { content: string }[] } };
+  let sent: Sent[], embedded: string[][], searched: number;
+  const setup = (rewrite: string | number) => {
+    sent = []; embedded = []; searched = 0;
+    env = { ...env, ANTHROPIC_API_KEY: 'k' } as Env;
+    env.AI.run = (async (_m: string, input: { text: string[] }) => { embedded.push(input.text); return { data: input.text.map(() => new Array(1024).fill(0.01)) }; }) as never;
+    env.ASK_INDEX = { query: async () => { searched++;
+      // the first vector (the Sinhala question) scores under MIN_SCORE; the English rewrite finds the page
+      return { matches: searched === 1 ? [{ id: 'hb-50-0', score: 0.42, metadata: P50 }] : [{ id: 'hb-50-0', score: 0.71, metadata: P50 }] }; } } as never;
+    env.AI.gateway = (() => ({ run: async (req: Sent) => { sent.push(req);
+      if (req.query.system === SEARCH_QUERY_PROMPT) {
+        if (typeof rewrite === 'number') return new Response('{}', { status: rewrite });
+        return Response.json({ content: [{ type: 'text', text: rewrite }], usage: { input_tokens: 60, output_tokens: 10 } });
+      }
+      return Response.json({ content: [{ type: 'text', text: 'VERDICT: NONE\nමහපොළ ශිෂ්‍යත්වය [1].' }], usage: { input_tokens: 3000, output_tokens: 300 } }); } })) as never;
+  };
+
+  it('ASK-067 a Sinhala question is also searched in English; the better match is used and cited', async () => {
+    setup('Mahapola scholarship amount and eligibility');
+    const b = await (await ask({ question: 'මහපොළ ශිෂ්‍යත්වය කුමක්ද?' })).json() as AskResponse;
+    expect(embedded).toEqual([['මහපොළ ශිෂ්‍යත්වය කුමක්ද?', 'Mahapola scholarship amount and eligibility']]);
+    expect(searched).toBe(2);
+    expect(b.verdict).not.toBe('NOT_FOUND');
+    expect(b.citations.map(c => c.page)).toEqual([50]);                      // found only through the English rewrite (0.71)
+    expect(sent.map(s => s.query.system === SEARCH_QUERY_PROMPT ? 'rewrite' : 'answer')).toEqual(['rewrite', 'answer']);
+  });
+  it('ASK-068 English questions are not rewritten (no extra call); a failed rewrite falls back to the question alone', async () => {
+    setup('unused');
+    await ask({ question: 'What is the Mahapola scholarship?' });
+    expect(embedded).toEqual([['What is the Mahapola scholarship?']]);
+    expect(sent.filter(s => s.query.system === SEARCH_QUERY_PROMPT)).toHaveLength(0);   // no rewrite call for English
+    setup(529);
+    const r = await ask({ question: 'மஹாபொல புலமைப்பரிசில் என்ன?' });
+    expect(r.status).toBe(200);                                               // still answered, from the original search
+    expect(embedded).toEqual([['மஹாபொல புலமைப்பரிசில் என்ன?']]);
+  });
+  it('ASK-069 the rewrite counts toward the daily spend cap', async () => {
+    setup('Mahapola scholarship');
+    await ask({ question: 'මහපොළ ශිෂ්‍යත්වය කුමක්ද?' });
+    const used = (raw.prepare(`SELECT used FROM ask_quota WHERE scope = 'SPEND'`).get() as { used: number }).used;
+    expect(used).toBe(costMicro(60, 10) + costMicro(3000, 300));
+  });
+  it('ASK-070 mergeMatches keeps each page once with its best score, best first', () => {
+    const m = (id: string, score: number) => ({ id, score } as VectorizeMatch);
+    expect(mergeMatches([[m('a', 0.4), m('b', 0.6)], [m('a', 0.7), m('c', 0.5)]], 2)).toEqual([m('a', 0.7), m('b', 0.6)]);
+    expect(englishSearchQuery).toBeTypeOf('function');
   });
 });

@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import app from './index.ts';
 import { createTestD1 } from './testing/d1-sqlite.ts';
-import { DEVICE_PER_DAY, MIN_SCORE, usableReply, askActions, coursesFor, engineFacts, extrasFacts, finish, safeUrl, tidyName } from './ask.ts';
+import { DEVICE_PER_DAY, MIN_SCORE, SEARCH_QUERY_PROMPT, usableReply, askActions, coursesFor, engineFacts, extrasFacts, finish, safeUrl, tidyName } from './ask.ts';
 import { HANDBOOK_URL, takeVerdict } from '../shared/ask.ts';
 import type { AskResponse, CorpusPassage } from '../shared/ask.ts';
 
@@ -92,10 +92,12 @@ describe('Ask NowWhat', () => {
     expect(sentToModel).toHaveLength(0);                                   // off-topic still costs nothing
   });
 
-  it('still asks the model for Sinhala or Tamil questions, so the reply is in that language', async () => {
+  it('still asks the model for Sinhala or Tamil questions, so the reply is in that language (plus one English search rewrite)', async () => {
     matches = [];
     await ask({ question: 'වෛද්‍ය විද්‍යාව ගැන කියන්න' });
-    expect(sentToModel).toHaveLength(1);
+    expect(sentToModel).toHaveLength(2);                                     // the search rewrite (28 Nov), then the answer
+    expect(sentToModel[0].body.system).toBe(SEARCH_QUERY_PROMPT);
+    expect(sentToModel[1].body.system).toContain('Use ONLY the numbered sources');
   });
 
   it('adds facts from NowWhat\'s own rule engine for the student\'s results', async () => {

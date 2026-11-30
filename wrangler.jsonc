@@ -23,6 +23,10 @@
   // The workers.dev address stays on for the Android build and as a fallback. It must be switched on explicitly:
   // adding "routes" makes Wrangler turn workers.dev OFF by default (live 28 Nov: the old address went 404 until this).
   "workers_dev": true,
+  // 30 Nov 2026: owner alerts for Ask's daily spend (worker/ask.ts alertOwner), sent from alerts@nowwhat.lk (Email Sending
+  // on the nowwhat.lk zone). No destination here on purpose: the address lives in the ALERT_TO secret so it never appears in
+  // this public repo, and Workers Free can only send to verified destination addresses anyway.
+  "send_email": [{ "name": "ALERT_EMAIL" }],
   "preview_urls": false,
   "routes": [
     { "pattern": "nowwhat.lk", "custom_domain": true },
