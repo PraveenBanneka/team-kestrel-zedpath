@@ -3,7 +3,7 @@
 ## Current state (update at end of every session)
 - **Date:** 2026-10-11 (Gate 3 final submission day)
 - **Cloudflare:** pinned to **Stacklineops@gmail.com's Account** (`e6474e41...`). LIVE at
-  Live (workers.dev + nowwhat.lk + www.nowwhat.lk) = version **26d405e7** (search pages in EN/SI/TA: courses, districts, paths; in-app links; SW shell fix); before that **cf9d5d41** (course pages), **fe146f6d** (SEO quick wins), **8bffade1** (NowWhat; Haiku-only Ask with $3/day cap; Journey, Groups, accounts hidden). D1 at migration 0014. Rollback target cf9d5d41 (code only).
+  Live (workers.dev + nowwhat.lk + www.nowwhat.lk) = version **a4418348** (new logo; website only, no install; optional accounts; Google sign-in built, off); before that **26d405e7** (search pages EN/SI/TA), **cf9d5d41** (course pages), **fe146f6d** (SEO quick wins), **8bffade1** (NowWhat; Haiku-only Ask with $3/day cap; Journey, Groups, accounts hidden). D1 at migration 0015. Rollback target 26d405e7 (code only).
   ZedPath's resources on that account (other projects must NEVER reuse these names or touch them):
   Worker `zedpath` · D1 `zedpath` (59e854ed...) · Vectorize `zedpath-ask` · AI Gateway `zedpath` · Rate-limit
   namespaces 1001/1002 · secrets GEMINI_API_KEY, PEPPER · workers.dev subdomain (shared by the account).
@@ -580,3 +580,12 @@ Praveen's walkthrough video (08:50) plus three messages ("remove the resit A/L o
 - Verified live on workers.dev: /cutoffs/gampaha/, /si/courses/medicine-colombo-001a/, /ta/paths/, /paths/, /, /api/health 200;
   sitemap 1,171 URLs. 652 tests pass.
 - Next: new logo (file from Praveen), accounts back on without the demo + Google sign-in (planning).
+
+## 2026-11-30: a4418348 LIVE (Praveen's GO): new logo, website only, optional accounts, Google sign-in (off)
+- Commit e2e2792. Remote D1 migration 0015 (google_login, empty) applied BEFORE the deploy; checked: COUNT = 0.
+- Verified live on workers.dev: /, /api/health, /courses/, /si/paths/, /logo-mark.png 200; no manifest link; sw.js
+  self-removes; POST /api/auth/google 404 (off until GOOGLE_CLIENT_ID is set); POST /api/auth/demo 404; GET /api/me 401.
+- Note: the guard read the compaction summary as Praveen's latest message and blocked the first GO (fix offered).
+- Bundle lives in dist/client (not dist/) for bundle checks.
+- Rollback: npx wrangler rollback 26d405e7 (table is additive, can stay).
+- Next: Google OAuth client ID (Praveen), privacy page, guard fix for compaction summaries.
