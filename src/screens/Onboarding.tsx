@@ -57,7 +57,6 @@ export function Welcome({ onStart, onLogin, onDemo, setLang }: { onStart: () => 
         {onDemo && <button className="btn outline-white" onClick={onStart}>{t(onLogin ? 'welcome.create' : 'welcome.start')}</button>}
         {onLogin && <button className="btn text on-aurora" onClick={onLogin}>{t('welcome.login')}</button>}
         <p className="fineprint">{t(onLogin ? 'welcome.fine' : 'welcome.fineLocal')}</p>   {/* no login offered = no accounts (shared/features.ts) */}
-        <p className="team-line">{t('welcome.team')}</p>
       </motion.div>
     </div>
   );

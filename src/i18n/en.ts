@@ -61,7 +61,6 @@ export const en = {
   'welcome.choose': 'Choose your language', 'welcome.continue': 'Continue', 'welcome.login': 'Already have an account? Log in',
   'welcome.start': 'Enter my results', 'welcome.startSub': 'See every path your results can reach, in a minute', 'welcome.fineLocal': 'Free, no account needed. Your results stay on this phone. NowWhat is independent and not affiliated with the University Grants Commission.',
   'welcome.fine': 'Free. You create an account to start; we ask only for the details we need and say why. NowWhat is independent and not affiliated with the University Grants Commission.',
-  'welcome.team': 'Team Kestrel · Undergraduate bracket · IntelliCon ’26',
   'intro.1.title': 'See every path you can reach',
   'intro.1.body': 'State university courses, and the roads that do not go through one: private degrees, higher diplomas, professional bodies, job exams and study abroad.',
   'intro.2.title': 'Know your real chances',

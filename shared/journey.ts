@@ -149,7 +149,7 @@ const icsText = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').rep
 /** FR-404: an iCalendar file of the dated items, each an all-day event with alarms 7 days and 1 day before. */
 export function toIcs(items: DatedItem[], now: Date, prefs: NotifyPrefs = DEFAULT_PREFS): string {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Team Kestrel//NowWhat//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NowWhat//NowWhat//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
   for (const it of items) {
     const start = it.due.replace(/-/g, ''), end = isoDay(new Date(Date.parse(it.due) + DAY)).replace(/-/g, '');
     lines.push('BEGIN:VEVENT', `UID:${it.id.replace(/[^A-Za-z0-9:.-]/g, '-')}@zedpath`, `DTSTAMP:${stamp}`,
