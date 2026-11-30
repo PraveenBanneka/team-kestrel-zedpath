@@ -141,6 +141,7 @@ export const en = {
   'paths.list': 'My list', 'paths.listSome': '{n} courses in your order, checked for mistakes', 'paths.listOne': '1 course in your order, checked for mistakes',
   'paths.listNone': 'Build your UGC preference list', 'paths.other': 'Other paths', 'paths.open': '{n} open', 'paths.install': 'Install NowWhat on this device',
   'paths.footer': 'Bands compare your Z-score with five years of cut-offs for your district. Past cut-offs describe the past: no band is a promise of admission. NowWhat is independent and not affiliated with the University Grants Commission.',
+  'seo.courses': 'Browse all courses and district cut-offs', 'seo.paths': 'Browse all other paths after A/L',   // links to the static search pages (/courses/, /paths/)
 
   // courses
   'courses.reach': '{n} courses within reach', 'courses.checking': 'Checking courses…',

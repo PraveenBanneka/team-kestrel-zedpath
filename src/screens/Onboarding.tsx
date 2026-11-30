@@ -12,6 +12,7 @@ import { nameOf } from '../../shared/describe.ts';
 import { INTERESTS, type Achievement, type Extras, type Level, type Place } from '../storage.ts';
 import { LANGS, getLang, t, type Key, type Lang } from '../i18n/index.ts';
 import { FEATURES } from '../../shared/features.ts';
+import { seoHref } from '../seo-links.ts';
 const tr = t;
 
 export function Logo({ size = 72 }: { size?: number }) {
@@ -56,6 +57,11 @@ export function Welcome({ onStart, onLogin, onDemo, setLang }: { onStart: () => 
         </div>
         {onDemo && <button className="btn outline-white" onClick={onStart}>{t(onLogin ? 'welcome.create' : 'welcome.start')}</button>}
         {onLogin && <button className="btn text on-aurora" onClick={onLogin}>{t('welcome.login')}</button>}
+        {/* Plain links (real paths, not hash routes) to the static search pages, in the interface language. */}
+        <div className="seo-links">
+          <a className="btn text on-aurora" href={seoHref('courses')}>{t('seo.courses')}</a>
+          <a className="btn text on-aurora" href={seoHref('paths')}>{t('seo.paths')}</a>
+        </div>
         <p className="fineprint">{t(onLogin ? 'welcome.fine' : 'welcome.fineLocal')}</p>   {/* no login offered = no accounts (shared/features.ts) */}
       </motion.div>
     </div>

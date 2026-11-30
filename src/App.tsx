@@ -49,6 +49,7 @@ import { LANGS, locale, setLang as applyLang, t, type Key, type Lang } from './i
 import type { InstitutionFact } from '../shared/statistics.ts';
 import type { AptitudeNotice } from '../shared/api.ts';
 import { loadLang, saveLang } from './storage.ts';
+import { seoHref } from './seo-links.ts';
 
 const bandLabel = (b: Band) => t(`band.${b}`);
 const trendLabel = (tr: OfferingSummary['trend']) => tr === 'NO_TREND' ? '' : t(`trend.${tr}`);
@@ -379,6 +380,11 @@ function YourPaths({ meta, profile, extras, results, routes, error, go, listCoun
         })}
       </Stagger>
       {install.canInstall && <button className="btn tonal" onClick={install.prompt}><Download size={18} aria-hidden="true" />{t('paths.install')}</button>}
+      {/* Plain links (real paths, not hash routes) to the static search pages, in the interface language. */}
+      <div className="seo-links">
+        <a className="btn text" href={seoHref('courses')}>{t('seo.courses')}</a>
+        <a className="btn text" href={seoHref('paths')}>{t('seo.paths')}</a>
+      </div>
       <p className="footer-note">{t('paths.footer')}</p>
     </div></div>
   );

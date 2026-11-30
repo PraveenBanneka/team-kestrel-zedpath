@@ -1,7 +1,7 @@
 // ZedPath service worker: makes the app installable and quick to open on weak connections.
 // Pages: network first, falling back to the cached app shell. Hashed assets: cache first (they never change).
 // API calls are never cached here (the API has its own ETag revalidation), so answers are always current.
-const VERSION = 'zedpath-v2';
+const VERSION = 'zedpath-v3';   // v3 (30 Nov 2026): drops shells saved from search pages
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', event => {
@@ -14,8 +14,11 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   if (event.request.mode === 'navigate') {
-    event.respondWith(fetch(event.request).then(r => { caches.open(VERSION).then(c => c.put('/', r.clone())); return r; })
-      .catch(() => caches.match('/')));
+    // Only the app itself ("/") is kept as the offline shell. The search pages (/courses/, /paths/, ...) are separate
+    // documents: before 30 Nov 2026 any page opened here was saved as the shell, so the app could open offline as a course page.
+    const shell = url.pathname === '/' || url.pathname === '/index.html';
+    event.respondWith(fetch(event.request).then(r => { if (shell && r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put('/', copy)); } return r; })
+      .catch(() => caches.match(shell ? '/' : event.request).then(hit => hit || caches.match('/'))));
     return;
   }
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {

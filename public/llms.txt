@@ -17,3 +17,7 @@ Site: https://nowwhat.lk/
 
 - [University courses](https://nowwhat.lk/courses/): every state university course with district Z-score cut-offs
   (2021/22 to 2025/26), subject requirements and intake, from UGC sources. One page per course and university.
+- District cut-offs, e.g. [Gampaha](https://nowwhat.lk/cutoffs/gampaha/): every course's cut-off for one district.
+- [Other paths](https://nowwhat.lk/paths/): private degrees, diplomas, professional courses, job exams, vocational
+  training, study abroad, scholarships and loans, each with entry requirements and its official source.
+- Sinhala and Tamil versions of every page under /si/ and /ta/.

@@ -54,3 +54,7 @@ security-audit/
 
 # search pages, generated at build time by tools/seo/build-pages.ts
 public/courses/
+public/cutoffs/
+public/paths/
+public/si/
+public/ta/
