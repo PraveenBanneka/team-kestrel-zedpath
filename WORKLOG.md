@@ -3,7 +3,7 @@
 ## Current state (update at end of every session)
 - **Date:** 2026-10-11 (Gate 3 final submission day)
 - **Cloudflare:** pinned to **Stacklineops@gmail.com's Account** (`e6474e41...`). LIVE at
-  Live (workers.dev + nowwhat.lk, www.nowwhat.lk once delegated) = version **fe146f6d** (simple site, SEO quick wins); before that **8bffade1** (NowWhat; Haiku-only Ask with $3/day cap; Journey + Groups hidden). Previously **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
+  Live (workers.dev + nowwhat.lk + www.nowwhat.lk) = version **cf9d5d41** (search pages: /courses/ + 255 course pages); before that **fe146f6d** (SEO quick wins), **8bffade1** (NowWhat; Haiku-only Ask with $3/day cap; Journey, Groups, accounts hidden). D1 at migration 0014. Rollback target fe146f6d (code only).
   ZedPath's resources on that account (other projects must NEVER reuse these names or touch them):
   Worker `zedpath` · D1 `zedpath` (59e854ed...) · Vectorize `zedpath-ask` · AI Gateway `zedpath` · Rate-limit
   namespaces 1001/1002 · secrets GEMINI_API_KEY, PEPPER · workers.dev subdomain (shared by the account).
@@ -563,3 +563,11 @@ Praveen's walkthrough video (08:50) plus three messages ("remove the resit A/L o
 - Found: this laptop's network (FortiGate firewall) intercepts TLS for the new domain and serves a Fortinet block page;
   public DNS (DoH) points correctly to Cloudflare. Praveen to check on mobile data and request FortiGuard category Education.
 - Next: programmatic SEO pages (sample first), Google Search Console (DNS TXT, GO-gated). Rollback target 8bffade1.
+
+## 2026-11-30: cf9d5d41 LIVE (Praveen's GO): search pages for every university course
+- Commit 59b891b. tools/seo/pages.ts builds /courses/ + 255 static course pages (district x year cut-offs, requirements with
+  handbook quote + page, intake, sources, links to the same course elsewhere) from the bundled rulebook; npm run build runs it.
+  Sitemap now 257 URLs. Fixed "Rajarata University of" short names (shared/names.ts). 645 tests pass.
+- Verified live on workers.dev: /courses/, two course pages, sitemap.xml, /, /api/health all 200; Medicine Colombo shows 2.2721.
+- Next: Search Console (Praveen signs in with stacklineops, sends TXT value; DNS record needs GO), then submit sitemap.
+  Later: paths pages (routes), Sinhala/Tamil page text.
