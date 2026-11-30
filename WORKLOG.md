@@ -3,7 +3,7 @@
 ## Current state (update at end of every session)
 - **Date:** 2026-10-11 (Gate 3 final submission day)
 - **Cloudflare:** pinned to **Stacklineops@gmail.com's Account** (`e6474e41...`). LIVE at
-  Live (workers.dev + nowwhat.lk, www.nowwhat.lk once delegated) = version **aa19e687** (simple site: no accounts); before that **7fc422c9** (NowWhat; Haiku-only Ask with $3/day cap; Journey + Groups hidden). Previously **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
+  Live (workers.dev + nowwhat.lk, www.nowwhat.lk once delegated) = version **8bffade1** (simple site, no demo, email binding); before that **2505b28e** (NowWhat; Haiku-only Ask with $3/day cap; Journey + Groups hidden). Previously **8bebe87a** (product renamed **FindMyWay**; Ask on Claude Haiku 5.5 with Gemini fallback; targeted placement; waiting steps).5, reply language from the question, Gemini fallback; targeted placement; waiting steps).5 via AI Gateway, Gemini fallback; targeted placement near api.anthropic.com; waiting steps). D1 at migration 0013. Rollback target 7a94ddd7 (code only). ZP-DOC-01..04 at 2.2 draft (CR-011 to CR-014, VR5), awaiting approval.
   ZedPath's resources on that account (other projects must NEVER reuse these names or touch them):
   Worker `zedpath` · D1 `zedpath` (59e854ed...) · Vectorize `zedpath-ask` · AI Gateway `zedpath` · Rate-limit
   namespaces 1001/1002 · secrets GEMINI_API_KEY, PEPPER · workers.dev subdomain (shared by the account).
@@ -541,3 +541,14 @@ Praveen's walkthrough video (08:50) plus three messages ("remove the resit A/L o
 - Live checks: page 200, /api/health + /api/meta 200, POST /api/auth/demo + /api/auth/signup 404, /api/me 404,
   Ask with results 200 in 4.8 s; phone-size flow on the live site: welcome shows "Enter my results", demo -> #/paths,
   no account card on Me, #/signup -> #/. Rollback target 7fc422c9. nowwhat.lk still waiting for .lk delegation.
+
+## 2026-11-30: 8bffade1 LIVE + search index rebuilt (Praveen's GO): Mahapola now found in EN/SI/TA
+- Deploy 8bffade1: demo removed, "Enter my results" main button, ?demo=kasun off, Team Kestrel / IntelliCon line removed,
+  Sinhala/Tamil English search rewrite, send_email binding ALERT_EMAIL. Email Sending enabled on nowwhat.lk (records added
+  by Cloudflare). ALERT_TO secret set by Praveen (version 2505b28e = rollback target).
+- Root cause of Sinhala/Tamil "not found" (found from the logs after the rewrite alone did not fix it): the live Vectorize
+  index was last uploaded 23 Oct 15:35 (622 passages, up to R102); the scholarships R103-R108 (CR-015) were never embedded.
+  Corpus rebuilt (628 passages, NowWhat naming), embedded, upserted (changeset b425d4fd); old vectors backed up locally.
+- Live: "How much is the Mahapola scholarship?" cites R103 in English; Sinhala and Tamil answer in their language citing R103.
+- Lesson: any change to data/routes or the handbook corpus needs build-corpus -> embed-corpus -> vectorize upsert.
+- Open: test alert email needs Praveen's Gmail address once (verified destination); nowwhat.lk live on Cloudflare.
