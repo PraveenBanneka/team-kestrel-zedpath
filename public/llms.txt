@@ -12,3 +12,8 @@
 - No account; results are kept on the student's phone. Independent; not affiliated with the UGC.
 
 Site: https://nowwhat.lk/
+
+## Pages
+
+- [University courses](https://nowwhat.lk/courses/): every state university course with district Z-score cut-offs
+  (2021/22 to 2025/26), subject requirements and intake, from UGC sources. One page per course and university.

@@ -6,14 +6,15 @@
   "description": "ZedPath: every path a Sri Lankan student can reach after A/L results. React + Hono on Cloudflare Workers.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && node tools/seo/build-pages.ts && vite build",
     "preview": "npm run build && vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
     "rulebook": "node tools/rulebook/build-rulebook.ts",
     "validate:schema": "node tools/seed/validate-schema.ts",
     "cf-typegen": "wrangler types",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "seo": "node tools/seo/build-pages.ts"
   },
   "dependencies": {
     "hono": "^4.13.13",

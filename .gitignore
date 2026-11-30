@@ -51,3 +51,6 @@ native/www/app-url.js
 # Cloudflare security-audit skill (vendored locally, MIT) and its audit output
 .claude/skills/security-audit/
 security-audit/
+
+# search pages, generated at build time by tools/seo/build-pages.ts
+public/courses/
