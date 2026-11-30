@@ -3,7 +3,7 @@
 ## Current state (update at end of every session)
 - **Date:** 2026-10-11 (Gate 3 final submission day)
 - **Cloudflare:** pinned to **Stacklineops@gmail.com's Account** (`e6474e41...`). LIVE at
-  Live (workers.dev + nowwhat.lk + www.nowwhat.lk) = version **cf9d5d41** (search pages: /courses/ + 255 course pages); before that **fe146f6d** (SEO quick wins), **8bffade1** (NowWhat; Haiku-only Ask with $3/day cap; Journey, Groups, accounts hidden). D1 at migration 0014. Rollback target fe146f6d (code only).
+  Live (workers.dev + nowwhat.lk + www.nowwhat.lk) = version **26d405e7** (search pages in EN/SI/TA: courses, districts, paths; in-app links; SW shell fix); before that **cf9d5d41** (course pages), **fe146f6d** (SEO quick wins), **8bffade1** (NowWhat; Haiku-only Ask with $3/day cap; Journey, Groups, accounts hidden). D1 at migration 0014. Rollback target cf9d5d41 (code only).
   ZedPath's resources on that account (other projects must NEVER reuse these names or touch them):
   Worker `zedpath` · D1 `zedpath` (59e854ed...) · Vectorize `zedpath-ask` · AI Gateway `zedpath` · Rate-limit
   namespaces 1001/1002 · secrets GEMINI_API_KEY, PEPPER · workers.dev subdomain (shared by the account).
@@ -573,3 +573,10 @@ Praveen's walkthrough video (08:50) plus three messages ("remove the resit A/L o
   Later: paths pages (routes), Sinhala/Tamil page text.
 - Search Console: Praveen verified nowwhat.lk (Domain property, account stacklineops) via Google's Cloudflare one-click;
   the google-site-verification TXT record is on the apex (checked via public DNS). Next: submit sitemap.xml.
+
+## 2026-11-30: 26d405e7 LIVE (Praveen's GO): 1,170 search pages in English, Sinhala, Tamil
+- Commit c2951f4. Adds 25 district pages, /paths/ + 108 path pages, /si and /ta versions (hreflang), app links on
+  Welcome + Paths, and the service-worker fix (only "/" is cached as the offline shell; cache v3).
+- Verified live on workers.dev: /cutoffs/gampaha/, /si/courses/medicine-colombo-001a/, /ta/paths/, /paths/, /, /api/health 200;
+  sitemap 1,171 URLs. 652 tests pass.
+- Next: new logo (file from Praveen), accounts back on without the demo + Google sign-in (planning).
