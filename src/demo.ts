@@ -11,7 +11,8 @@ const KEY = 'zedpath.demo';
 export function demoOn(): boolean {
   // Praveen 2026-11-29 ("Remove the demo", then "Hide" for this link): the simple site (accounts off, shared/features.ts)
   // ignores ?demo=kasun entirely, so no visitor ever sees the sample student prefilled, even from an old saved link.
-  if (!FEATURES.accounts) return false;
+  // 2026-11-30: accounts are back on, but the demo has its own switch (FEATURES.demo, off), so this stays off.
+  if (!FEATURES.demo) return false;
   try {
     if (/[?&#/]demo=kasun/i.test(location.href)) localStorage.setItem(KEY, '1');      // before or after the #
     return localStorage.getItem(KEY) === '1';

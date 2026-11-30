@@ -13,7 +13,7 @@ import type { ProfileInput } from '../shared/api.ts';
 import { CONSENT_VERSION } from '../shared/contact.ts';
 // These tests exercise accounts / Journey / Groups, which are switched off for users (shared/features.ts): switch them on here.
 vi.mock('../shared/features.ts', async () => ({ ...(await vi.importActual<typeof import('../shared/features.ts')>('../shared/features.ts')),
-  FEATURES: { journey: true, groups: true, accounts: true } }));
+  FEATURES: { journey: true, groups: true, accounts: true, demo: false } }));
 
 const CONTACT = { fullName: 'Test Student', email: 'student@example.com', mobile: '0712345678', birthDate: '2006-05-01' };
 

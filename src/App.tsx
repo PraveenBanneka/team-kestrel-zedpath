@@ -3,7 +3,7 @@
 // Routing via the URL hash so Back and deep links work.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Search, ArrowLeft, Award, BookmarkCheck, BookmarkPlus, Building2, CalendarDays, Users, ChevronRight, CloudCheck, Download, ExternalLink, HandCoins, Info, Landmark, LogOut, Map as MapIcon, Menu, Pencil, Plane,
+import { Search, ArrowLeft, Award, BookmarkCheck, BookmarkPlus, Building2, CalendarDays, Users, ChevronRight, CloudCheck, ExternalLink, HandCoins, Info, Landmark, LogOut, Map as MapIcon, Menu, Pencil, Plane,
   ListOrdered, Scale, Target, CheckCircle2, Circle, X, ScrollText, ShieldCheck, Sparkles, Trash2, TriangleAlert, Trophy, UserRound, Wrench, type LucideIcon } from 'lucide-react';
 import type { Meta, OfferingDetail, ProfileInput, ResultsResponse, OfferingSummary, RouteSummary } from '../shared/api.ts';
 import type { MeResponse } from '../shared/account.ts';
@@ -18,9 +18,10 @@ import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { AboutFlow, Intro, Logo, Welcome } from './screens/Onboarding.tsx';
 import { DEMO_EXTRAS, DEMO_PROFILE, demoOn } from './demo.ts';
 demoOn();                                                        // remember ?demo=kasun on first open (the installed app opens without it)
-import { AuthScreen, CompleteContactScreen, RecoveryCodeScreen } from './screens/Account.tsx';
+import { AuthScreen, CompleteContactScreen, GoogleButton, RecoveryCodeScreen } from './screens/Account.tsx';
+import { googleAvailable } from './google.ts';
 import { deleteAccount, fetchJourney, fetchMe, followCourse as apiFollowCourse, followNotice as apiFollowNotice, logOut, logOutEverywhere, markApplied, markStep,
-  saveAvatar, saveMe, SESSION_LOST, demoLogin } from './account.ts';
+  saveAvatar, saveMe, SESSION_LOST, demoLogin, linkGoogle, ApiFailure } from './account.ts';
 import { AVATAR_CODES, PersonAvatar } from './avatars.tsx';
 import type { JourneyStepId, MyJourney } from '../shared/journey.ts';
 import { AskScreen, type AskTurn } from './screens/Ask.tsx';
@@ -42,7 +43,6 @@ import { loadNotifyPrefs, saveNotifyPrefs, loadOwner, setOwner, clearStudentData
 import type { NotifyPrefs } from '../shared/journey.ts';
 import { clearEverything, loadAlertsSeen, loadJourney, saveJourney, isOnboarded, clearOnboarded, isPendingSync, loadCompare, loadList, saveCompare, saveList, loadExtras, loadProfile, saveExtras, saveProfile, setOnboarded, setPendingSync,
   specialIntakeHint, type Extras } from './storage.ts';
-import { useInstallPrompt } from './pwa.ts';
 import { shortDate, shortDuration, shortInstitution, shortYear, titleCase } from './format.ts';
 import { BandRing, CutoffChart, Page, Stagger, rise } from './ui.tsx';
 import { LANGS, locale, setLang as applyLang, t, type Key, type Lang } from './i18n/index.ts';
@@ -115,7 +115,7 @@ export function App() {
   // Accounts (CR-001): with no account (or no accounts on the server) everything below is skipped and the app behaves
   // exactly as before. With one, every save also goes to the account, and the account's copy is loaded on start,
   // unless a save never reached it (offline): then the phone's newer copy is pushed instead of being overwritten.
-  const [me, setMe] = useState<{ username: string; role: MeResponse['role']; senior: MeResponse['senior']; contact: MeResponse['contact']; avatar: MeResponse['avatar']; demo?: boolean } | null>(null);
+  const [me, setMe] = useState<{ username: string; role: MeResponse['role']; senior: MeResponse['senior']; contact: MeResponse['contact']; avatar: MeResponse['avatar']; demo?: boolean; google?: boolean } | null>(null);
   const [checked, setChecked] = useState(false);              // CR-003: the account check has finished (no anonymous use)
   const meRef = useRef(me); meRef.current = me;
   // The server dropped this phone's session (e.g. logged out on all devices, account deleted): forget it and go to Log in.
@@ -144,7 +144,7 @@ export function App() {
     const owner = loadOwner();
     if (owner && owner !== m.username) { clearStudentData(); setProfile(null); setExtras({ achievements: [], interests: [] }); setListRaw([]); setCompareRaw([]); }
     setOwner(m.username);
-    setMe({ username: m.username, role: m.role, senior: m.senior, contact: m.contact, avatar: m.avatar, demo: m.demo });
+    setMe({ username: m.username, role: m.role, senior: m.senior, contact: m.contact, avatar: m.avatar, demo: m.demo, google: m.google });
     if (m.role !== 'STUDENT') { setOnboarded(); setOnb(true); return; }       // a senior's results (if any) stay on this phone
     const local = loadProfile();
     if (local && (isPendingSync() || !m.profile)) { void push(local, loadExtras()); return; }
@@ -191,9 +191,9 @@ export function App() {
     for (const r of ids.filter(x => !saved.includes(x))) ops.followNotice(r, true);
     for (const r of saved.filter(x => !ids.includes(x))) ops.followNotice(r, false);
   };
-  // CR-003: an account comes first. The phone counts as onboarded only once it signs up or logs in (onSignedUp/onLoggedIn),
-  // so Back from Create account returns to the Welcome screen instead of being sent straight back to sign-up.
-  const finishIntro = () => { if (FEATURES.accounts) { go('/signup'); return; } setOnboarded(); setOnb(true); go('/about'); };
+  // Accounts are optional (Praveen 2026-11-30; CR-003's compulsory account is retired): the intro goes straight to About you,
+  // and 'Keep your results' on Me invites the student to sign up.
+  const finishIntro = () => { setOnboarded(); setOnb(true); go('/about'); };
   const onSave = (p: ProfileInput, e: Extras) => {
     saveProfile(p); saveExtras(e); setProfile(p); setExtras(e);
     if (me?.role === 'STUDENT') void push(p, e);
@@ -202,7 +202,9 @@ export function App() {
   const reset = () => { clearEverything(); setListRaw([]); setCompareRaw([]); setMy(null); setMe(null); setProfile(null); setExtras({ achievements: [], interests: [] }); setOnb(false); go('/'); };
   const onClear = async () => { if (me) await logOut().catch(() => {}); reset(); };
   const account = {
-    username: me?.username ?? null, demo: !!me?.demo, avatar: me?.avatar ?? null, senior: me?.senior ?? null, contact: me?.contact ?? null, syncNote,
+    username: me?.username ?? null, demo: !!me?.demo, avatar: me?.avatar ?? null, senior: me?.senior ?? null, contact: me?.contact ?? null, google: !!me?.google, syncNote,
+    // PUT /me/google: only the "linked" flag changes, so the rest of the signed-in state is left as it is.
+    linkGoogle: async (credential: string) => { const m = await linkGoogle(credential); setMe(prev => prev && { ...prev, google: m.google }); },
     logOut: async () => { await logOut(); setMe(null); },                       // audit lead 6: a failure is reported to the student
     logOutEverywhere: async () => { await logOutEverywhere(); setMe(null); },
     deleteAccount: async () => { await deleteAccount(); reset(); },
@@ -230,14 +232,15 @@ export function App() {
       </div>);
   }
 
-  // CR-003: every use needs an account. Until the check finishes, a blank shell; then sign-up (or log in) first, and an
-  // account made before CR-003 completes its contact details before anything else.
-  if (onboarded && !checked) return <div className="shell"><main><div className="skeleton" style={{ height: 200, marginTop: 24 }} /></main></div>;
-  if (onboarded && !me && offline) return (
+  // Accounts are optional (2026-11-30). Only a phone that has signed in before (loadOwner) waits for the account check or
+  // shows the offline retry; everyone else uses the app at once. Contact details are optional too (a Google sign-up gives
+  // only a username), so the contact screen opens only when asked for (#/contact), never as a gate.
+  const signedInHere = FEATURES.accounts && !!loadOwner();
+  if (onboarded && signedInHere && !checked) return <div className="shell"><main><div className="skeleton" style={{ height: 200, marginTop: 24 }} /></main></div>;
+  if (onboarded && signedInHere && !me && offline) return (
     <div className="shell"><main><div className="card stack" style={{ marginTop: 24 }}><p className="subtitle">{t('app.offline')}</p>
       <button className="btn filled" onClick={checkAccount}>{t('app.retry')}</button></div></main></div>);
-  if (onboarded && !me && FEATURES.accounts) { go('/signup'); return null; }
-  if (me && !me.contact || path === 'contact') return (
+  if (FEATURES.accounts && path === 'contact') return (
     <div className="shell">
       <header className="app-bar">
         {me?.contact ? <button className="icon-btn" onClick={() => history.back()} aria-label={t('nav.back')}><ArrowLeft size={22} /></button> : <Logo size={32} />}
@@ -248,7 +251,7 @@ export function App() {
 
   // First run
   if (!onboarded && path !== 'intro') return <div className="shell welcome-shell"><main><Welcome onStart={() => go('/intro')} onLogin={FEATURES.accounts ? () => go('/login') : null} setLang={changeLang}
-    onDemo={FEATURES.accounts ? () => demoLogin().then(m => { adopt(m); setOnboarded(); setOnb(true); go('/paths'); }) : null} /></main></div>;   {/* Praveen 2026-11-29: no demo on the simple site */}
+    onDemo={FEATURES.demo ? () => demoLogin().then(m => { adopt(m); setOnboarded(); setOnb(true); go('/paths'); }) : null} /></main></div>;   {/* demo off on its own switch (Praveen 2026-11-29) */}
   if (!onboarded && path === 'intro') return <div className="shell"><main><Intro onDone={finishIntro} /></main></div>;
   const SENIOR_OK = ['groups', 'group', 'ask', 'me', 'journey', 'alerts'];
   if (!profile && me?.role === 'SENIOR' && !SENIOR_OK.includes(path)) { go(SENIOR_HOME); return null; }
@@ -326,7 +329,6 @@ export function App() {
 function YourPaths({ meta, profile, extras, results, routes, error, go, listCount }: { listCount: number; meta: Meta | null; profile: ProfileInput; extras: Extras;
   results: ResultsResponse | null; routes: RouteSummary[] | null; error: string | null; go: (to: string) => void }) {
   const hint = specialIntakeHint(extras);
-  const install = useInstallPrompt();
   const c = results?.counts;
   return (
     <div className="dash">
@@ -379,7 +381,6 @@ function YourPaths({ meta, profile, extras, results, routes, error, go, listCoun
             </motion.button>);
         })}
       </Stagger>
-      {install.canInstall && <button className="btn tonal" onClick={install.prompt}><Download size={18} aria-hidden="true" />{t('paths.install')}</button>}
       {/* Plain links (real paths, not hash routes) to the static search pages, in the interface language. */}
       <div className="seo-links">
         <a className="btn text" href={seoHref('courses')}>{t('seo.courses')}</a>
@@ -768,7 +769,7 @@ function RouteDetail({ id, routes, following, onFollow, go }: { id: string; rout
 }
 
 // ---------------------------------------------------------------- Me
-interface AccountControls { username: string | null; demo: boolean; avatar: string | null; senior: MeResponse['senior']; contact: MeResponse['contact']; syncNote: string | null; logOut: () => Promise<void>;
+interface AccountControls { username: string | null; demo: boolean; avatar: string | null; senior: MeResponse['senior']; contact: MeResponse['contact']; google: boolean; linkGoogle: (credential: string) => Promise<void>; syncNote: string | null; logOut: () => Promise<void>;
   logOutEverywhere: () => Promise<void>; deleteAccount: () => Promise<void> }
 
 function AccountCard({ account, go }: { account: AccountControls; go: (to: string) => void }) {
@@ -799,6 +800,9 @@ function AccountCard({ account, go }: { account: AccountControls; go: (to: strin
           <span className="helper">{account.contact.email} · {account.contact.mobile}</span>
           <button className="btn text" style={{ alignSelf: 'flex-start', paddingLeft: 0 }} onClick={() => go('/contact')}><Pencil size={16} aria-hidden="true" />{t('ct.edit')}</button>
         </div>)}
+      {!account.contact && !account.demo && <button className="btn text" style={{ alignSelf: 'flex-start', paddingLeft: 0 }} onClick={() => go('/contact')}><Pencil size={16} aria-hidden="true" />{t('ct.add')}</button>}
+      {account.google && <span className="helper"><ShieldCheck size={14} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 4 }} />{t('gg.linked')}</span>}
+      {!account.google && !account.demo && googleAvailable() && <LinkGoogle link={account.linkGoogle} />}
       {account.senior && <span className="pill band-SAFE" style={{ alignSelf: 'flex-start' }}><ShieldCheck size={13} aria-hidden="true" />{t('acc.senior', { course: titleCase(account.senior.course), inst: shortInstitution(account.senior.institution), y: account.senior.year })}</span>}
       {account.syncNote && <div className="alert info"><Info size={20} aria-hidden="true" />{account.syncNote}</div>}
       <div className="row">
@@ -820,6 +824,26 @@ function AccountCard({ account, go }: { account: AccountControls; go: (to: strin
             </span>
           </div>}
     </section>);
+}
+
+/** "Link my Google account" (website only): Google's button appears on a tap, so Google's script loads only then. */
+function LinkGoogle({ link }: { link: (credential: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const onCredential = (credential: string) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    link(credential).catch(e => setError(e instanceof ApiFailure ? e.message : t('auth.err.generic'))).finally(() => setBusy(false));
+  };
+  if (!open) return <button className="btn text" style={{ alignSelf: 'flex-start', paddingLeft: 0 }} onClick={() => setOpen(true)}>{t('gg.link')}</button>;
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <p className="helper">{t('gg.linkHelp')}</p>
+      <GoogleButton text="continue_with" onCredential={onCredential} />
+      {busy && <p className="helper" role="status">{t('gg.busy')}</p>}
+      {error && <p className="alert error" role="alert">{error}</p>}
+    </div>);
 }
 
 /** Notification settings (video 2): which reminders, at what time, and the new-alert count on the bell. On this phone. */
@@ -870,7 +894,6 @@ function AvatarPicker({ avatar, name, setAvatar }: { avatar: string | null; name
 function Me({ profile, meta, extras, go, onClear, account, lang, setLang, prefs, setPrefs, avatar, setAvatar }: { profile: ProfileInput | null; meta: Meta | null; extras: Extras; go: (to: string) => void;
   onClear: () => void; account: AccountControls; lang: Lang; setLang: (l: Lang) => void; prefs: NotifyPrefs; setPrefs: (p: NotifyPrefs) => void;
   avatar: string | null; setAvatar: ((a: string | null) => Promise<unknown>) | null }) {
-  const install = useInstallPrompt();
   return (
     <>
       {profile && <section className="hero aurora" style={{ gap: 6 }}>
@@ -896,9 +919,6 @@ function Me({ profile, meta, extras, go, onClear, account, lang, setLang, prefs,
         {LANGS.map(l => <button key={l.code} className="chip" role="radio" aria-checked={lang === l.code} lang={l.code} onClick={() => setLang(l.code)}>{l.name}</button>)}
       </div>
       <p className="helper">{t('lang.note')}</p>
-      <p className="section-label">{t('me.app')}</p>
-      {install.canInstall ? <button className="btn tonal" onClick={install.prompt}><Download size={18} aria-hidden="true" />{t('paths.install')}</button>
-        : <p className="helper">{install.installed ? t('me.installed') : t('me.howInstall')}</p>}
       {FEATURES.journey && <>{/* deadline reminders belong to the Journey */}
         <p className="section-label">{t('ns.label')}</p>
         <NotificationSettings prefs={prefs} setPrefs={setPrefs} />

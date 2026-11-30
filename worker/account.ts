@@ -7,6 +7,9 @@
 //   POST /auth/logout | /auth/logout-all       -> 204
 //   GET /me | PUT /me {profile, extras} | DELETE /me (deletes the account and every row under it)
 //   PUT /me/contact {contact, consent}       -> MeResponse (CR-003: completes or edits the compulsory contact details)
+//   POST /auth/google {credential, signup?}  -> 200 MeResponse | 200 {needsSignup, prefill} | 201 {username, recoveryCode}
+//   PUT /me/google {credential}              -> MeResponse (links Google to the signed-in account)
+//   Both answer 404 while shared/google.ts GOOGLE_CLIENT_ID is '' (Google sign-in off, the default). ZP-DOC-06.
 // CR-003: sign-up also requires {contact, consent}: full name, email, Sri Lankan mobile, date of birth, agreed wording.
 // Security model: the password never reaches the server (the phone sends key = PBKDF2(password, salt, 600000));
 // the server stores SHA-256(key), so a login costs microseconds of CPU (Free plan: 10 ms per request).
@@ -16,11 +19,14 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { ApiError, ProfileInput } from '../shared/api.ts';
 import {
   ACHIEVEMENT_KINDS, ACTIVITY_MAX, INTERESTS, KDF, KEY_HEX_RE, LEVELS, MAX_ACHIEVEMENTS, PLACES, RECOVERY_RE, SESSION_DAYS,
-  USERNAME_RE, isAvatar, normaliseUsername, type Achievement, type Extras, type MeResponse, type SaltResponse, type SignupResponse,
+  USERNAME_RE, isAvatar, normaliseUsername, type Achievement, type Extras, type GoogleNeedsSignup, type MeResponse, type SaltResponse,
+  type SignupResponse,
 } from '../shared/account.ts';
 import { parseProfile } from './rulebook.ts';
 import { CONSENT_VERSION, parseContact, type Contact } from '../shared/contact.ts';
 import { DEMO_CONTACT, DEMO_EXTRAS, DEMO_PROFILE } from '../shared/demo-data.ts';
+import { GOOGLE_CLIENT_ID } from '../shared/google.ts';
+import { googleKeys, verifyGoogleIdToken } from './google.ts';
 
 
 export type AppEnv = { Bindings: Env; Variables: { accountId: number; username: string; tokenHash: string } };
@@ -104,6 +110,9 @@ export const requireSession = async (c: C, next: Next) => {
   await next();
 };
 
+// Google sign-in is off until its public client id is set (shared/google.ts): 404 before anything else, like a feature switch.
+const googleOn = async (c: C, next: Next) => GOOGLE_CLIENT_ID ? next() : err(c, 404, 'Not found');
+for (const p of ['/auth/google', '/me/google']) accountRoutes.use(p, googleOn);
 for (const p of ['/auth/*', '/me']) accountRoutes.use(p, ready, sameOrigin);
 accountRoutes.use('/auth/logout', requireSession);
 accountRoutes.use('/auth/logout-all', requireSession);
@@ -160,7 +169,8 @@ function saveStatements(db: D1Database, id: { sql: string; args: unknown[] }, p:
 
 async function loadMe(db: D1Database, accountId: number, username: string): Promise<MeResponse> {
   const [acc, p, subs, ach, ints, ct] = await db.batch([
-    db.prepare(`SELECT a.role, a.avatar, a.demo_expires_at, c.name_en AS course, i.name_en AS institution, v.study_year AS year FROM account a
+    db.prepare(`SELECT a.role, a.avatar, a.demo_expires_at, c.name_en AS course, i.name_en AS institution, v.study_year AS year,
+      EXISTS (SELECT 1 FROM google_login g WHERE g.account_id = a.account_id) AS google FROM account a
       LEFT JOIN senior_invite v ON v.redeemed_by = a.account_id LEFT JOIN course c ON c.course_code = v.course_code
       LEFT JOIN institution i ON i.letter = v.institution_letter WHERE a.account_id = ?`).bind(accountId),
     db.prepare('SELECT stream_code, district_code, z_e4 FROM student_profile WHERE account_id = ?').bind(accountId),
@@ -173,7 +183,7 @@ async function loadMe(db: D1Database, accountId: number, username: string): Prom
   const prof = (p.results as { stream_code: ProfileInput['stream']; district_code: string; z_e4: number }[])[0];
   const al = Object.fromEntries((subs.results as { subject_code: string; grade: string }[]).map(r => [r.subject_code, r.grade]));
   const order = (t: string) => (INTERESTS as readonly string[]).indexOf(t);
-  const a = (acc.results as { role: string; avatar: string | null; demo_expires_at: string | null; course: string | null; institution: string | null; year: number | null }[])[0];
+  const a = (acc.results as { role: string; avatar: string | null; demo_expires_at: string | null; course: string | null; institution: string | null; year: number | null; google: number }[])[0];
   return {
     username,
     role: a?.role === 'SENIOR' ? 'SENIOR' : 'STUDENT',
@@ -181,6 +191,7 @@ async function loadMe(db: D1Database, accountId: number, username: string): Prom
     contact: c ? { fullName: c.full_name, email: c.email, mobile: c.mobile, birthDate: c.birth_date } : null,
     avatar: isAvatar(a?.avatar) ? a.avatar : null,
     demo: !!a?.demo_expires_at,
+    google: !!a?.google,
     profile: prof ? { stream: prof.stream_code, district: prof.district_code, zE4: prof.z_e4, al: al as ProfileInput['al'] } : null,
     extras: {
       achievements: (ach.results as (Omit<Achievement, 'id'> & { achievement_id: number })[])
@@ -219,26 +230,37 @@ accountRoutes.post('/auth/salt', async c => {
   return c.json({ salt: row?.salt ?? derived, kdf: KDF } satisfies SaltResponse);
 });
 
-accountRoutes.post('/auth/signup', async c => {
-  const b = await body(c);
+/** What a sign-up form carries besides the credential: username, results/extras or a senior invite, contact + consent.
+ *  Shared by /auth/signup (contact compulsory, CR-003) and /auth/google (contact optional: owner 2026-11-30). */
+interface SignupFields { username: string; profile: ProfileInput | null; extras: Extras; contact: Contact | null; invite: string | null }
+function parseSignupFields(b: Record<string, unknown> | null, contactRequired: boolean): SignupFields | ApiError {
   const username = normaliseUsername(String(b?.username ?? ''));
-  const key = String(b?.key ?? '');
-  if (!USERNAME_RE.test(username)) return err(c, 400, 'Usernames are 3 to 24 characters: letters, numbers, dot or underscore', 'username');
-  if (!KEY_HEX_RE.test(key)) return err(c, 400, 'Malformed sign-up request', 'key');
+  if (!USERNAME_RE.test(username)) return { error: 'Usernames are 3 to 24 characters: letters, numbers, dot or underscore', field: 'username' };
   const profile = b?.profile == null ? null : parseProfile(b.profile, true);
-  if (profile && 'error' in profile) return c.json(profile, 400);
+  if (profile && 'error' in profile) return profile;
   const extras = parseExtras(b?.extras);
-  if ('error' in extras) return c.json(extras, 400);
-  const contact = parseContact(b?.contact, b?.consent, nowIso().slice(0, 10));
-  if (!contact.ok) return err(c, 400, contact.error, contact.field);
+  if ('error' in extras) return extras;
+  let contact: Contact | null = null;
+  if (contactRequired || b?.contact != null) {
+    const r = parseContact(b?.contact, b?.consent, nowIso().slice(0, 10));
+    if (!r.ok) return { error: r.error, field: r.field };
+    contact = r.contact;
+  } else if (b?.consent !== CONSENT_VERSION) return { error: 'Please read and agree to how NowWhat uses your details', field: 'consent' };
   const invite = b?.inviteCode == null || b.inviteCode === '' ? null : normaliseCode(String(b.inviteCode));
-  if (invite !== null && !RECOVERY_RE.test(invite)) return err(c, 400, 'That invite code is not in the right format', 'inviteCode');
-  // Audit lead 9 (per-username key is caller-chosen): NOT tightened per network, because a school lab shares one IP
-  // (test: whole class behind one IP). The network-wide 100/min still applies; a human check (Turnstile) is the planned fix.
-  if (await limited(c, 'signup', username)) return err(c, 429, 'Too many tries. Wait a minute and try again');
+  if (invite !== null && !RECOVERY_RE.test(invite)) return { error: 'That invite code is not in the right format', field: 'inviteCode' };
+  return { username, profile, extras, contact, invite };
+}
 
-  const db = c.env.DB, now = nowIso(), subject = `local:${randomHex(16)}`;
-  const inviteHash = invite ? await sha256Hex(enc.encode(invite)) : null;
+/**
+ * Creates the account and everything under it in ONE batch (all or nothing), sets the session cookie and answers 201
+ * {username, recoveryCode}. `subject` is the opaque account.auth_subject ('local:' or 'google:' + random hex); `verifier`
+ * is SHA-256 of the password key (or of random bytes for a Google-only account: password login impossible until a
+ * recovery code sets one); `more` adds sign-in rows (google_login) for the same account.
+ */
+async function createAccount(c: C, f: SignupFields, subject: string, verifier: string,
+  more: (id: { sql: string; args: unknown[] }, now: string) => D1PreparedStatement[] = () => []) {
+  const db = c.env.DB, now = nowIso();
+  const inviteHash = f.invite ? await sha256Hex(enc.encode(f.invite)) : null;
   if (inviteHash && !(await db.prepare('SELECT 1 FROM senior_invite WHERE code_hash = ? AND redeemed_by IS NULL AND expires_at > ?').bind(inviteHash, now).first()))
     return err(c, 400, 'That invite code is not valid, already used or expired', 'inviteCode');
   const id = { sql: '(SELECT account_id FROM account WHERE auth_subject = ?)', args: [subject] };
@@ -252,23 +274,99 @@ accountRoutes.post('/auth/signup', async c => {
             FROM senior_invite WHERE code_hash = ? AND redeemed_by IS NULL AND expires_at > ?`).bind(subject, now, inviteHash, now)
         : db.prepare(`INSERT INTO account (auth_subject, role, created_at) VALUES (?, 'STUDENT', ?)`).bind(subject, now),
       db.prepare(`INSERT INTO password_login (account_id, username, salt, verifier, kdf, updated_at) VALUES (${id.sql}, ?, ?, ?, ?, ?)`)
-        .bind(subject, username, await saltFor(c.env.PEPPER, username), await sha256Hex(fromHex(key)), KDF, now),
+        .bind(subject, f.username, await saltFor(c.env.PEPPER, f.username), verifier, KDF, now),
+      ...more(id, now),
       db.prepare(`INSERT INTO recovery_code (account_id, code_hash, created_at) VALUES (${id.sql}, ?, ?)`)
         .bind(subject, await sha256Hex(enc.encode(code)), now),
       sessionStatement(db, id.sql, id.args, await sha256Hex(fromHex(token))),
-      contactStatement(db, id, contact.contact, now),
+      ...(f.contact ? [contactStatement(db, id, f.contact, now)] : []),
       ...(inviteHash
         ? [db.prepare(`UPDATE senior_invite SET redeemed_by = ${id.sql}, redeemed_at = ? WHERE code_hash = ? AND redeemed_by IS NULL`)
             .bind(subject, now, inviteHash)]                     // seniors keep no student data (0003 triggers)
-        : saveStatements(db, id, profile, extras, now)),
+        : saveStatements(db, id, f.profile, f.extras, now)),
     ]);
   } catch (e) {
     if (String(e).includes('password_login.username')) return err(c, 409, 'That username is taken. Try another', 'username');
+    if (String(e).includes('google_login.google_sub')) return err(c, 409, 'This Google account already has a NowWhat account');
     if (inviteHash) return err(c, 400, 'That invite code is not valid, already used or expired', 'inviteCode');
     throw e;
   }
   setSessionCookie(c, token);
-  return c.json({ username, recoveryCode: code } satisfies SignupResponse, 201);
+  return c.json({ username: f.username, recoveryCode: code } satisfies SignupResponse, 201);
+}
+
+accountRoutes.post('/auth/signup', async c => {
+  const b = await body(c);
+  const username = normaliseUsername(String(b?.username ?? ''));
+  const key = String(b?.key ?? '');
+  if (!USERNAME_RE.test(username)) return err(c, 400, 'Usernames are 3 to 24 characters: letters, numbers, dot or underscore', 'username');
+  if (!KEY_HEX_RE.test(key)) return err(c, 400, 'Malformed sign-up request', 'key');
+  const f = parseSignupFields(b, true);
+  if ('error' in f) return c.json(f, 400);
+  // Audit lead 9 (per-username key is caller-chosen): NOT tightened per network, because a school lab shares one IP
+  // (test: whole class behind one IP). The network-wide 100/min still applies; a human check (Turnstile) is the planned fix.
+  if (await limited(c, 'signup', username)) return err(c, 429, 'Too many tries. Wait a minute and try again');
+  return createAccount(c, f, `local:${randomHex(16)}`, await sha256Hex(fromHex(key)));
+});
+
+// ---------------------------------------------------------------- Google sign-in (website only, owner 2026-11-30)
+// The browser gets an ID token from Google's button and posts it here; the Worker checks it (worker/google.ts) and uses
+// ONLY its subject id. Accounts are never linked by email: a Google account reaches a NowWhat account only through a
+// google_login row made at a Google sign-up or by PUT /me/google from a signed-in session.
+const GOOGLE_FAILED = 'Google sign-in failed or expired. Try again';
+const verifyGoogle = (credential: unknown) => verifyGoogleIdToken(credential, GOOGLE_CLIENT_ID, Math.floor(Date.now() / 1000), googleKeys);
+
+accountRoutes.post('/auth/google', async c => {
+  const b = await body(c);
+  const g = await verifyGoogle(b?.credential);
+  if (!g.ok) return err(c, 401, GOOGLE_FAILED);
+  if (await limited(c, 'google', g.sub)) return err(c, 429, 'Too many tries. Wait a minute and try again');
+  const db = c.env.DB;
+  const known = await db.prepare(`SELECT g.account_id, p.username FROM google_login g JOIN password_login p USING (account_id)
+    WHERE g.google_sub = ?`).bind(g.sub).first<{ account_id: number; username: string }>();
+  if (known) {                                                          // returning student: log in, as /auth/login does
+    const token = randomHex(32);
+    await db.batch([
+      db.prepare('DELETE FROM session WHERE account_id = ? AND expires_at <= ?').bind(known.account_id, nowIso()),
+      sessionStatement(db, '?', [known.account_id], await sha256Hex(fromHex(token))),
+    ]);
+    setSessionCookie(c, token);
+    return c.json(await loadMe(db, known.account_id, known.username));
+  }
+  if (b?.signup == null) {                                              // first time: the app asks for a username; nothing saved
+    const prefill: GoogleNeedsSignup['prefill'] = {};
+    if (g.name) prefill.fullName = g.name;
+    if (g.email) prefill.email = g.email;
+    return c.json({ needsSignup: true, prefill } satisfies GoogleNeedsSignup);
+  }
+  if (typeof b.signup !== 'object' || Array.isArray(b.signup)) return err(c, 400, 'Malformed sign-up request');
+  const f = parseSignupFields(b.signup as Record<string, unknown>, false);
+  if ('error' in f) return c.json(f, 400);
+  // The verifier is the hash of 32 random bytes nobody knows: no password can match it (as CR-007 demo accounts).
+  return createAccount(c, f, `google:${randomHex(16)}`, await sha256Hex(fromHex(randomHex(32))), (id, now) => [
+    db.prepare(`INSERT INTO google_login (account_id, google_sub, linked_at) VALUES (${id.sql}, ?, ?)`).bind(...id.args, g.sub, now),
+  ]);
+});
+
+accountRoutes.put('/me/google', async c => {
+  const b = await body(c);
+  const g = await verifyGoogle(b?.credential);
+  if (!g.ok) return err(c, 401, GOOGLE_FAILED);
+  const db = c.env.DB, id = c.get('accountId');
+  if (await isDemo(db, id)) return err(c, 403, 'Demo accounts cannot link a Google account');
+  const linked = (await db.prepare('SELECT account_id, google_sub FROM google_login WHERE account_id = ? OR google_sub = ?')
+    .bind(id, g.sub).all<{ account_id: number; google_sub: string }>()).results;
+  const mine = linked.find(r => r.account_id === id);
+  if (mine && mine.google_sub === g.sub) return c.json(await loadMe(db, id, c.get('username')));   // already linked: no change
+  if (mine) return err(c, 409, 'This NowWhat account is already linked to a different Google account');
+  if (linked.length) return err(c, 409, 'This Google account is already linked to another NowWhat account');
+  try {
+    await db.prepare('INSERT INTO google_login (account_id, google_sub, linked_at) VALUES (?, ?, ?)').bind(id, g.sub, nowIso()).run();
+  } catch (e) {
+    if (/UNIQUE|PRIMARY/i.test(String(e))) return err(c, 409, 'This Google account is already linked to another NowWhat account');
+    throw e;
+  }
+  return c.json(await loadMe(db, id, c.get('username')));
 });
 
 /** Close open group-chat sockets (security audit run-1, lead 2): one device on logout (session), every device on logout

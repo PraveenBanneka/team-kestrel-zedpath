@@ -42,6 +42,7 @@ function fullStudent(db: Db, id: number) {
   run(db, "INSERT INTO journey_course VALUES (?, '001', 'A', ?)", id, T);
   run(db, "INSERT INTO journey_notice VALUES (?, 'R001', ?, NULL)", id, T);
   run(db, "INSERT INTO journey_step VALUES (?, 'RESULTS', ?)", id, T);
+  run(db, 'INSERT INTO google_login VALUES (?, ?, ?)', id, `10${String(id).padStart(19, '0')}`, T);
 }
 const courseGroup = (db: Db, id: number, course = '001') => run(db, "INSERT INTO course_group (group_id, kind, course_code, created_at) VALUES (?, 'COURSE', ?, ?)", id, course, T);
 
@@ -98,12 +99,14 @@ const DOC_FKS: [string, string, string, string][] = [
   ['journey_notice.account_id', 'account', 'account_id', 'CASCADE'], ['journey_step.account_id', 'account', 'account_id', 'CASCADE'],
   // 0012 (audit lead 3): rooms an account opened, so account deletion purges them all
   ['group_room_seen.account_id', 'account', 'account_id', 'CASCADE'], ['group_room_seen.group_id', 'course_group', 'group_id', 'CASCADE'],
+  // 0015 (Google sign-in): a second way of signing in, weak entity of ACCOUNT
+  ['google_login.account_id', 'account', 'account_id', 'CASCADE'],
 ];
 
 // Tables holding a student's rows: the doc says each one cascades when the account is deleted.
 const ACCOUNT_CHILDREN = ['password_login', 'session', 'recovery_code', 'student_profile', 'student_subject', 'student_achievement',
   'student_interest', 'student_contact', 'group_member', 'message_report', 'account_block', 'group_rules_acceptance',
-  'journey_course', 'journey_notice', 'journey_step'];
+  'journey_course', 'journey_notice', 'journey_step', 'google_login'];
 
 let db: Db;
 beforeEach(() => { db = createTestD1().raw; });
@@ -282,6 +285,20 @@ describe('MIG: CHECK constraints reject bad values', () => {
     run(db, "INSERT INTO account (account_id, auth_subject, role, created_at) VALUES (9, 'curator', 'CURATOR', ?)", T);
     expect(() => run(db, "INSERT INTO student_profile VALUES (9, 'PHYS', 'KUR', 1, ?)", T)).toThrow(/requires a STUDENT account/);
     expect(() => run(db, 'INSERT INTO account_block VALUES (1, 1, ?)', T)).toThrow(/CHECK/);
+  });
+});
+
+describe('MIG-033 0015 google_login (Google sign-in)', () => {
+  it('google_sub: UNIQUE, 1..255 printable ASCII; one Google login per account; account_id must exist', () => {
+    student(db, 1, { profile: false }); student(db, 2, { profile: false });
+    const ins = (id: number, sub: string) => run(db, 'INSERT INTO google_login VALUES (?, ?, ?)', id, sub, T);
+    for (const bad of ['', 'has space', 'tab	sub', 'café', 'x'.repeat(256)]) expect(() => ins(1, bad), JSON.stringify(bad)).toThrow(/CHECK/);
+    ins(1, '110169484474386276334');
+    expect(() => ins(2, '110169484474386276334')).toThrow(/UNIQUE/);          // one Google account -> one NowWhat account
+    expect(() => ins(1, '999')).toThrow(/UNIQUE|PRIMARY/);                    // one Google login per account
+    ins(2, '!' + 'x'.repeat(253) + '~');                                     // 255 printable characters accepted
+    expect(() => ins(99, '123')).toThrow(/FOREIGN KEY/);
+    expect(all(db, "SELECT name FROM pragma_table_info('google_login') ORDER BY cid").map(r => r.name)).toEqual(['account_id', 'google_sub', 'linked_at']);
   });
 });
 

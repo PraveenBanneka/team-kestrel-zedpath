@@ -55,11 +55,30 @@ export interface RecoverRequest { username: string; code: string; key: string }
 export interface SignupResponse { username: string; recoveryCode: string }
 /** role SENIOR = a verified senior (CR-002): no A/L results stored; `senior` says what they study. */
 export interface MeResponse { username: string; role: 'STUDENT' | 'SENIOR'; senior: { course: string; institution: string; year: number } | null;
-  /** CR-003: compulsory contact details; null only for accounts made before CR-003 (the app asks them to complete it). */
+  /** CR-003: contact details; null for accounts made before CR-003 and for Google sign-ups that skipped them (optional
+   *  there, owner 2026-11-30). */
   contact: Contact | null;
   /** CR-006: the chosen preset picture; null = initials. */
   avatar: Avatar | null;
   /** CR-007: a throwaway demo account (read-only in groups, deleted 24 hours after it was made). */
   demo: boolean;
+  /** Google sign-in (migration 0015): true when a Google account is linked (only its subject id is stored, never shown). */
+  google: boolean;
   profile: ProfileInput | null; extras: Extras }
 export interface SaveMeRequest { profile: ProfileInput; extras: Extras }
+
+// ---- Sign in with Google (website only; off while shared/google.ts GOOGLE_CLIENT_ID is ''). Contract in ZP-DOC-06.
+/** The sign-up form for a Google account: a username and consent only. Contact is optional; when sent it must be complete
+ *  and valid (the same rules as CR-003), and it is saved only then. profile/extras/inviteCode work as in SignupRequest. */
+export interface GoogleSignupFields { username: string; consent: string; contact?: Contact; profile?: ProfileInput | null; extras?: Extras;
+  inviteCode?: string }
+/** POST /api/auth/google. `credential` = the ID token from Google's button (google.accounts.id callback response.credential).
+ *  200 MeResponse (known Google account: logged in) | 200 GoogleNeedsSignup (unknown, no `signup`: nothing saved) |
+ *  201 SignupResponse (unknown + valid `signup`: account made, logged in, show the recovery code) | 400/401/409/429 ApiError. */
+export interface GoogleAuthRequest { credential: string; signup?: GoogleSignupFields }
+/** Unknown Google account: show the username + consent form. `prefill` comes from the verified token, for the optional
+ *  contact form only (email only when Google says it is verified); the server keeps none of it. */
+export interface GoogleNeedsSignup { needsSignup: true; prefill: { fullName?: string; email?: string } }
+export type GoogleAuthResponse = MeResponse | GoogleNeedsSignup | SignupResponse;
+/** PUT /api/me/google: link Google to the signed-in account. 200 MeResponse (google: true) | 401 | 403 demo | 409. */
+export interface GoogleLinkRequest { credential: string }

@@ -28,6 +28,7 @@ revision: 0.9 | 23 Oct 2026 | Team Kestrel | Route catalogue: `cost_basis` (what
 revision: 0.9 | 28 Nov 2026 | Team Kestrel | Product owner's decision: Ask's daily spend cap ($3, warning at $2); migration 0014, `ask_quota` gains scope SPEND (one row per day for the whole service); `ask_quota` (0004) documented here for the first time
 revision: 0.9 | 23 Oct 2026 | Team Kestrel | Route catalogue 23 Oct: 102 routes; optional `programmes`; `entry_requirements_text` and `source_url` may be null (rules below); no D1 change
 revision: 0.9 | 23 Oct 2026 | Team Kestrel | CR-012: the UGC application co-pilot's answers (address, parents' names, school, ticks) are phone-only (local key zedpath.apply.v1), cleared with the student's data; no new tables
+revision: 0.9 | 30 Nov 2026 | Team Kestrel | Product owner's decisions of 30 Nov: Sign in with Google on the website; GOOGLE_LOGIN (weak entity of ACCOUNT, 1:1, Google's subject id only), migration 0015; contact details optional for a Google sign-up; EER accounts diagram updated
 ---
 
 # Introduction
@@ -353,6 +354,52 @@ table: `client` is fixed to 64 zeros (a CHECK enforces it, so there is exactly o
 is sent by the request whose addition crosses $2 or $3, so each is sent once without storing an "alerted" flag. SQLite
 cannot change a CHECK in place, so 0014 rebuilds the table and copies its rows; pinned by MIG-031, MIG-032 and ASK-062 to ASK-066.
 
+## Google sign-in (migration 0015)
+
+The product owner's decisions of 30 November 2026: students may sign in with Google on the website (not in the Android
+app); accounts stay optional; a Google sign-up asks only for a username and consent (the contact details of CR-003 are
+optional there, and are saved only if the student keeps them); a Google account also gets a recovery code; accounts are
+never linked by email address; and only Google's subject identifier is stored.
+
+**Where the fact lives.** "Account A signs in with Google account S" is a second way of signing in, so, as CR-001
+planned, it is a weak entity GOOGLE_LOGIN of ACCOUNT beside PASSWORD_LOGIN: identifying relationship
+SIGNS_IN_WITH_GOOGLE, 1:1, with partial participation of ACCOUNT (most accounts have no Google login). Its attributes
+are GoogleSub, Google's stable and case-sensitive account identifier (the `sub` claim of the ID token, at most 255 ASCII
+characters), and LinkedAt.
+
+Table: GOOGLE_LOGIN (migration 0015)
+
+| Column | Rule |
+|---|---|
+| `account_id` | Primary key and foreign key to `account`, ON DELETE CASCADE: at most one Google login per account, deleted with it |
+| `google_sub` | NOT NULL, UNIQUE; CHECK 1 to 255 printable ASCII characters (no spaces). The second candidate key: one Google account reaches at most one NowWhat account |
+| `linked_at` | NOT NULL; ISO 8601 time of the sign-up or the link |
+
+**Why the username stays in PASSWORD_LOGIN.** Every account, Google or not, keeps its username in `password_login`. For a
+Google-only account the verifier is SHA-256 of 32 random bytes that are never kept (as for CR-007 demo accounts), so no
+password can match it, and the salt is HMAC(PEPPER, username) as for any account, so its recovery code can later set a
+real password. Moving the username to ACCOUNT, or copying it into GOOGLE_LOGIN, would either store one fact twice or
+change the session check, `/me` and Groups, which all read the username from `password_login`; keeping it there leaves
+them unchanged and the username unique in one place. `account.auth_subject` for a Google sign-up is `google:` followed by
+32 random hexadecimal characters: opaque, like `local:`, and never the Google subject, so `google_sub` is not duplicated.
+
+**Normal form.** `google_login` has two candidate keys, `account_id` and `google_sub`; `linked_at` depends on either, so
+every determinant is a candidate key (BCNF).
+
+**Privacy.** Only the subject is stored: no email address, name, picture or token from Google. The verified email
+address and the name in the token may be offered back to the browser to prefill the optional contact form; they are saved
+only if the student keeps them, into `student_contact` under CR-003's rules and consent. The consent wording is checked at
+every Google sign-up; as before, it is recorded (`consent_version`, `consent_at`) together with contact details, because
+without them no personal data beyond the subject is held. Deleting the account deletes its `google_login` row (ON DELETE
+CASCADE), after which the same Google account can sign up afresh. No account is ever found or joined by email address: a
+Google account reaches a NowWhat account only through a `google_login` row made at a Google sign-up or by linking from a
+signed-in session.
+
+**Enforced on the server** (ZP-DOC-06, Google sign-in): token checks in `worker/google.test.ts` (GGL-001 to GGL-025),
+the flows in `worker/google-login.e2e.test.ts` (GGE-001 to GGE-017), and the keys, CHECK and cascade in
+`worker/migrations.e2e.test.ts` (MIG-006, MIG-024, MIG-033). Off by default: with no Google client id configured the
+endpoints answer 404 and no row is ever written.
+
 ## Entity catalogue
 
 Table: Entities, their type, identifier and the requirements that justify them
@@ -376,6 +423,7 @@ Table: Entities, their type, identifier and the requirements that justify them
 | ACCOUNT | Strong, superclass of CURATOR, SENIOR, TEACHER, STUDENT (disjoint, partial) | AccountID | NFR-032, FR-704, FR-706, CR-001 |
 | STUDENT | Subclass of ACCOUNT | AccountID (inherited) | CR-001 |
 | PASSWORD_LOGIN, RECOVERY_CODE | Weak, owner ACCOUNT, 1:1 | AccountID (owner's key); Username unique | CR-001 |
+| GOOGLE_LOGIN | Weak, owner ACCOUNT, 1:1 | AccountID (owner's key); GoogleSub unique | Google sign-in (30 Nov 2026) |
 | SESSION | Strong, N:1 to ACCOUNT | TokenHash | CR-001 |
 | ACHIEVEMENT | Weak, owner STUDENT | partial key Position | CR-001, BR on special intakes (handbook Section 6) |
 | MISTAKE_REPORT | Strong | ReportID | FR-910 |
@@ -432,6 +480,7 @@ Table: Mapping of the student-account model
 | Step | Construct | Result |
 |---|---|---|
 | 2 | Weak entities PASSWORD_LOGIN, RECOVERY_CODE (1:1 with the owner) | `password_login`, `recovery_code`, primary key = owner's `account_id` (at most one per account). Kept apart from `account` so staff rows carry no password columns and each sign-in method can be added or removed alone |
+| 2 | Weak entity GOOGLE_LOGIN (1:1 with the owner, migration 0015) | `google_login`, primary key = owner's `account_id`; the second candidate key `google_sub` becomes UNIQUE. A table of its own for the same reason as `password_login`: a sign-in method added or removed alone |
 | 2 | Weak entity ACHIEVEMENT | `student_achievement` with surrogate `achievement_id`; the partial key becomes UNIQUE (`account_id`, `position`) |
 | 4 | 1:N SIGNED_IN | Foreign key `session.account_id` |
 | 4 | 1:N SAT_IN, SAT_FROM and the Z-score | Moved, with the Z-score, into `student_profile` keyed by `account_id`. A separate relation because participation is partial: an account may exist before results are entered, so no NULL-filled columns on `account` (option for partial 1:1 participation) |
@@ -490,7 +539,8 @@ fact may cite several pages and a page supports many facts.
 The student-account relations are in BCNF by construction. In each, the only determinants are the keys:
 `password_login` has two candidate keys, `account_id` and `username`, and every other attribute depends on
 either. `student_subject` has the candidate keys (`account_id`, `position`) and (`account_id`, `subject_code`),
-with Grade depending on both. A student's interests are independent of their achievements (MVD AccountID ↠
+with Grade depending on both. `google_login` (0015) has the candidate keys `account_id` and `google_sub`, with
+`linked_at` depending on either. A student's interests are independent of their achievements (MVD AccountID ↠
 Interest), so they are kept in separate relations (4NF).
 
 ## Deliberate departures
@@ -526,7 +576,8 @@ Table: Controlled denormalisations and why they are safe
   `session.token_hash` = SHA-256 of the random cookie token; `recovery_code.code_hash` = SHA-256 of an 80-bit
   random code. A copy of the tables therefore cannot be replayed to log in, and a guessed password costs an
   attacker 600,000 rounds per guess. Verifying a login costs the Worker one SHA-256, well inside the free plan's
-  10 ms CPU limit.
+  10 ms CPU limit. A Google sign-in (0015) stores no secret at all: only Google's subject identifier, which is not a
+  credential; the ID token is checked and discarded.
 
 ## Indexes
 
@@ -546,6 +597,7 @@ Table: Secondary indexes and the query each serves
 | `idx_session_account` | Log out on every device; clearing expired sessions at log-in |
 | `idx_student_profile_stream`, `idx_student_profile_district` | Foreign-key checks when a stream or district row changes; counts for reminders by district |
 | `idx_student_subject_subject` | Foreign-key checks on `subject` |
+| UNIQUE on `google_login.google_sub` (automatic index, 0015) | Google sign-in: the account for a Google subject |
 
 ## Capacity against the free plan
 
@@ -628,6 +680,7 @@ Table: Requirements and the tables that realise them
 | CR-007 (one-tap demo, a private copy per visitor) | `account.demo_expires_at`, `idx_account_demo_expires` (0011) |
 | Security audit run-1, lead 3 (deletion purges every room) | `group_room_seen` (0012) |
 | Ask daily allowance (audit lead 12) and daily spend cap (28 Nov 2026) | `ask_quota` (0004; scope SPEND in 0014) |
+| Google sign-in on the website (30 Nov 2026) | `google_login` (0015); `password_login` and `recovery_code` reused |
 
 # Physical schema (migration 0001) {.appendix}
 
@@ -660,6 +713,12 @@ Reproduced verbatim from `migrations/0010_journey_avatars_rules.sql`, generated 
 255 offering rows are the official Uni-Code list).
 
 <!-- include: migrations/0010_journey_avatars_rules.sql -->
+
+# Google sign-in (migration 0015) {.appendix}
+
+Reproduced verbatim from `migrations/0015_google_login.sql`.
+
+<!-- include: migrations/0015_google_login.sql -->
 
 # Ask spend cap (migration 0014) {.appendix}
 

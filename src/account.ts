@@ -1,7 +1,7 @@
 // Client side of student accounts (CR-001). The password is stretched here (PBKDF2, 600 000 rounds) and only the
 // derived key is sent; the session lives in an HttpOnly cookie the page script cannot read.
 import type { ProfileInput } from '../shared/api.ts';
-import type { Extras, MeResponse, SaltResponse, SignupResponse } from '../shared/account.ts';
+import type { Extras, GoogleNeedsSignup, GoogleSignupFields, MeResponse, SaltResponse, SignupResponse } from '../shared/account.ts';
 import { normaliseUsername } from '../shared/account.ts';
 import { CONSENT_VERSION, type Contact } from '../shared/contact.ts';
 import { deriveKey } from '../shared/kdf.ts';
@@ -18,7 +18,7 @@ export class ApiFailure extends Error {
   constructor(readonly status: number, message: string, readonly field?: string) { super(message); }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, quiet401 = false): Promise<T> {
   let r: Response;
   try {
     r = await fetch(`/api${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -27,7 +27,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   }
   if (r.status === 204) return undefined as T;
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) { noteStatus(path, r.status); throw new ApiFailure(r.status, data.error ?? `Something went wrong (${r.status})`, data.field); }
+  if (!r.ok) { if (!(quiet401 && r.status === 401)) noteStatus(path, r.status); throw new ApiFailure(r.status, data.error ?? `Something went wrong (${r.status})`, data.field); }
   return data as T;
 }
 
@@ -61,6 +61,24 @@ export async function logIn(username: string, password: string): Promise<MeRespo
 export async function recover(username: string, code: string, newPassword: string): Promise<SignupResponse> {
   const u = normaliseUsername(username);
   return call<SignupResponse>('POST', '/auth/recover', { username: u, code, key: await keyFor(u, newPassword) });
+}
+
+// ---- Sign in with Google (website only; src/google.ts). `credential` is the ID token from Google's button.
+/** Without `signup`: a known Google account logs in (MeResponse), an unknown one gets {needsSignup, prefill} (nothing saved).
+ *  With `signup`: creates the account and answers {username, recoveryCode}, as signUp does. */
+export function googleSignIn(credential: string): Promise<MeResponse | GoogleNeedsSignup>;
+export function googleSignIn(credential: string, signup: GoogleSignupFields): Promise<SignupResponse>;
+export function googleSignIn(credential: string, signup?: GoogleSignupFields): Promise<MeResponse | GoogleNeedsSignup | SignupResponse> {
+  return call('POST', '/auth/google', signup ? { credential, signup: { ...signup, username: normaliseUsername(signup.username) } } : { credential });
+}
+/** Link Google to the signed-in account (never by email). 200 MeResponse with google: true. A 401 there means either an
+ *  expired session or a Google token that failed its check; only the first is a lost session, so a GET /me decides (it
+ *  raises SESSION_LOST itself when the session is gone). */
+export async function linkGoogle(credential: string): Promise<MeResponse> {
+  try { return await call<MeResponse>('PUT', '/me/google', { credential }, true); } catch (e) {
+    if (e instanceof ApiFailure && e.status === 401) await fetchMe().catch(() => undefined);
+    throw e;
+  }
 }
 
 export const saveMe = (profile: ProfileInput, extras: Extras) => call<MeResponse>('PUT', '/me', { profile, extras });

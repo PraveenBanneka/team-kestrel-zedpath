@@ -14,6 +14,7 @@ standard: C4 model (levels 1 to 3) for structure; UML 2.5.1 sequence diagrams fo
 revision: 0.9 | 11 Oct 2026 | Team Kestrel | First issue: architecture as deployed, verified against wrangler.jsonc, worker/, src/, shared/ and migrations 0001 to 0010; six ADRs; free-plan budget; submitted for approval
 revision: 0.9 | 15 Oct 2026 | Team Kestrel | Revised in review for CR-007 to CR-010: demo route `POST /api/auth/demo` and migration 0011; university-facts and aptitude read models on the course page; weak-ETag revalidation (D-05); `crossSite()` shared by every write route (D-03); group-socket kick path on log out, log out everywhere, recovery and leaving; research block list by page fingerprint; the hardening of security audit run-1 (account write budget, IPv6 /64 network limits, whole-service Ask cap, feedback cap and retention, demo cap, report weighting, post-attempt and socket limits, normalised contact filter, rooms an account opened purged on deletion via migration 0012, owner-tagged local data); security controls and the summary of audit run-1; ADR-07 and ADR-08; ADR-02 updated; risks R-08 to R-10; verified against the code at commit f704d0b
 revision: 0.9 | 24 Oct 2026 | Team Kestrel | Ask: Claude Haiku 5.5 answers first through AI Gateway when ANTHROPIC_API_KEY is set; Gemini chain kept as fallback (ASK-048 to ASK-051)
+revision: 0.9 | 30 Nov 2026 | Team Kestrel | Sign in with Google on the website (product owner's decisions of 30 Nov): `POST /api/auth/google`, `PUT /api/me/google`, `worker/google.ts` (ID-token check and Google key cache), migration 0015; off until a public Google client id is set; flow, security controls and traceability
 ---
 
 # Introduction
@@ -141,7 +142,8 @@ Table: Worker components (worker/)
 | Module | Routes | Responsibility |
 |---|---|---|
 | `index.ts` | `GET /health`, `/meta`, `POST /results`, `GET /offerings/:uniCode`, `/routes`, `/journey` | Read path: eligibility and Safe/Likely/Reach bands from the bundled read model; the course detail adds the institution's university facts (`facts`) and, for offerings with a test, the aptitude notice (`aptitude`); ETag caching keyed to the rulebook, syllabus, Journey and statistics builds, with weak ETags accepted |
-| `account.ts` | `/auth/salt`, `/auth/signup`, `/auth/login`, `/auth/recover`, `/auth/demo`, `/auth/logout(-all)`, `GET/PUT/DELETE /me`, `/me/contact`, `/me/avatar` | Accounts and sessions; the `/me/*` session middleware; `crossSite()` and the `sameOrigin` middleware; `accountBudget` and `ipBucket()` (CR-010); the demo account with its cap of 500 and bounded clean-up (CR-007, CR-010); `kickFromRooms()`, which closes group sockets when a session or membership ends (CR-010); full account deletion including every group room the account is in or ever opened (`group_room_seen`, CR-010) |
+| `account.ts` | `/auth/salt`, `/auth/signup`, `/auth/login`, `/auth/recover`, `/auth/demo`, `/auth/google`, `/auth/logout(-all)`, `GET/PUT/DELETE /me`, `/me/contact`, `/me/avatar`, `/me/google` | Accounts and sessions; Google sign-in, sign-up and linking (30 Nov 2026); the `/me/*` session middleware; `crossSite()` and the `sameOrigin` middleware; `accountBudget` and `ipBucket()` (CR-010); the demo account with its cap of 500 and bounded clean-up (CR-007, CR-010); `kickFromRooms()`, which closes group sockets when a session or membership ends (CR-010); full account deletion including every group room the account is in or ever opened (`group_room_seen`, CR-010) |
+| `google.ts` | (internal) | Checks a Google ID token (RS256 signature, issuer, audience, expiry, subject) without throwing; Google's signing keys cached per isolate, honouring Cache-Control and refetched at most once a minute |
 | `my-journey.ts` | `/me/journey`, `/me/journey/courses/:uni`, `/notices/:route`, `/notices/:route/applied`, `/steps/:stepId` | The student's Journey on the account; step and notice windows enforced (409) |
 | `ask.ts` | `POST /ask`, `/ask/feedback`; localhost-only `/dev/*` | Retrieval, engine facts, Gemini generation with fallback, reply guard, daily allowance per device and network plus a whole-service cap of 3,000 questions a day; feedback capped at 2,000 a day and kept one year; both routes, and the developer tools, refuse cross-site requests through `crossSite()` |
 | `groups.ts` | `/groups`, `/groups/join`, `/groups/:id`, `/leave`, `/live`, `/members`, `/report`, `/blocks` | Membership and rules acceptance in D1; forwards the WebSocket upgrade to the room with the session hash and a read-only flag for demo accounts; refuses group creation and reports by demo accounts; counts toward hiding only reports from accounts at least a day old and not demo; records each room opened in `group_room_seen`; rate-limits `/live` per account |
@@ -255,6 +257,38 @@ offering with a test. `aptitudeFor()` marks the notice `past` when the later of 
 today's Sri Lanka date; for the two Uni-Codes whose joint practical test is held elsewhere it returns the notices of the
 universities that hold it. The ETag includes the statistics retrieval date, so a data change reaches phones at once.
 
+## Sign in with Google (30 November 2026)
+
+Website only; accounts stay optional. Off by default: while `GOOGLE_CLIENT_ID` in `shared/google.ts` is empty, both
+routes answer 404 before any other check and the app hides the button. The client id is public (it appears in every page
+with the button); the product owner sets it after creating a Web OAuth client in Google Cloud.
+
+1. The page loads Google Identity Services and shows Google's button. When the student chooses an account, Google hands
+   the page an ID token (a signed JWT) and the page posts `POST /api/auth/google {credential}`. The request passes
+   `ready` and `sameOrigin` like every account route.
+2. `verifyGoogleIdToken()` (`worker/google.ts`) refuses anything over 4,096 characters or not three base64url parts;
+   requires header `alg` RS256 with a `kid` (so `none` and HMAC tokens are refused before any key is used); verifies the
+   RSASSA-PKCS1-v1_5 SHA-256 signature with Google's key for that `kid`; then checks `iss` (`accounts.google.com`, with or
+   without `https://`), `aud` equal to our client id, `exp` and `iat` within 60 seconds of clock skew, and a printable
+   ASCII `sub` of at most 255 characters. Any failure answers 401 "Google sign-in failed or expired. Try again", never 500.
+3. Google's keys (`https://www.googleapis.com/oauth2/v3/certs`) are fetched once per isolate and kept for the response's
+   `max-age`; an unknown `kid` causes at most one refetch a minute; a failed fetch gives a 401, not an error.
+4. The per-account limit (10 a minute per Google subject and network) and the network limit (100 a minute) apply.
+5. A known subject (a `google_login` row) gets a new session and `200` with the account, as a password log-in does.
+   An unknown subject without a form gets `200 {needsSignup: true, prefill}` and nothing is written; the app then asks
+   for a username and consent, with the optional contact form prefilled from the verified email and name.
+6. With the form (`signup`), the same validation as `/auth/signup` runs (contact optional, validated when sent), then one
+   D1 batch creates the account (`auth_subject` = `google:` + random hex), a `password_login` row (the username, the
+   usual salt, an unusable random verifier), the `google_login` row (subject only), a recovery code, a session, and the
+   optional contact, results or senior invite. It answers `201 {username, recoveryCode}` and sets the session cookie.
+   A taken username is 409 on `username`; a second sign-up racing for the same Google account is 409.
+7. A signed-in student links Google with `PUT /api/me/google {credential}`: demo accounts get 403; a subject already used
+   by another account, or an account already linked to a different Google account, gets 409.
+
+Accounts are never found or joined by email address. A Google-only account can still use its recovery code to set a
+password, after which both ways of signing in work. Deleting the account deletes the `google_login` row (ZP-DOC-05,
+migration 0015). CPU per request: one RSA-2048 verification, well under 1 ms.
+
 # Security
 
 Table: Security controls
@@ -271,6 +305,7 @@ Table: Security controls
 | Deployment | A PreToolUse guard hook blocks deploys, secrets, remote migrations and resource changes unless the Worker config pins the project's own Cloudflare account and the product owner's message starts with **GO** |
 | External content | Research reads only official domains; page text is data, never instructions; a blocked-hosts list is kept in the code. *Added 15 October 2026:* single pages can be blocked without blocking their host; they are kept only as SHA-256 fingerprints of the normalised address (`tools/research/blocked-pages.ts`), checked before fetching (`tools/research/check-url.ts`) and kept out of all data by test DAT-054 (ADR-08) |
 | Cross-site requests | *Added 15 October 2026 (D-03):* `crossSite()` refuses every data-changing request whose Origin is another site, "null" or malformed, with 403 and no write; it is shared by the account, Journey, group and Ask routes |
+| Google sign-in | *Added 30 November 2026:* off until a public client id is set (404); the ID token is checked on the server only (algorithm pinned to RS256, Google's keys, issuer, our client id as audience, expiry with 60 s skew) and then discarded; only Google's subject id is stored; never linked by email; cross-site posts refused by `sameOrigin`, so no other site can sign a student in to someone else's account; per-subject and per-network limits; key fetches throttled to one a minute |
 | Demo accounts | *Added 15 October 2026 (CR-007):* private copy per visitor; no usable password; 24-hour expiry with clean-up on the next tap; read-only in groups, enforced by the Worker and the room; the app ships no demo password and clearing the phone clears demo mode (audit run-1, leads 1 and 5) |
 | Open chats | *Added 15 October 2026 (audit run-1, lead 2):* group sockets close when the session ends (that device on log out; every device on log out everywhere and recovery) or the member leaves |
 | Links | *Added 15 October 2026 (audit run-1, lead 15):* a `#/ask/<question>` link only fills the question box; nothing is sent until the student taps send |
@@ -426,6 +461,7 @@ Table: Requirements traced to architectural elements
 | NFR-007 | Weak-ETag revalidation | 5.1 |
 | NFR-054, NFR-080 | Research block list, leak scanner, ADR-08 | 5.4, 7, 9 |
 | NFR-076 to NFR-079, NFR-081 to NFR-083 | `crossSite()`, socket kick path, demo controls, links, abuse limits | 5.1, 6.5, 6.6, 7 |
+| Google sign-in on the website (30 Nov 2026) | `/auth/google`, `/me/google`, `worker/google.ts`, migration 0015 | 5.1, 6.8, 7 |
 | FE-1 Try the demo (CR-007) | `/auth/demo`, ADR-07 | 5.1, 6.5, 9 |
 | FE-2 University facts and aptitude tests (CR-008, CR-009) | Read model, `tools/statistics/`, course detail | 4, 5.4, 6.7 |
 | NFR-035, NFR-038 | Worker enforcement, Journey 409, group join | 6.3, 6.4 |

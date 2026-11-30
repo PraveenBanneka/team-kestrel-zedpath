@@ -60,7 +60,7 @@ const CSS = `:root{--ink:#1a1c20;--muted:#5b6170;--line:#dde1e8;--brand:#2A4A7F;
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Sinhala","Noto Sans Tamil",sans-serif}
 main{max-width:760px;margin:0 auto;padding:16px 16px 48px;overflow-wrap:anywhere}a{color:var(--brand)}
 header.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;max-width:760px;margin:0 auto}
-.logo{font-weight:700;font-size:20px;text-decoration:none;color:var(--brand);margin-right:auto}.langs{font-size:14px;display:flex;gap:10px}
+.logo{font-weight:700;font-size:20px;text-decoration:none;color:var(--brand);margin-right:auto;display:inline-flex;align-items:center;gap:8px}.logo img{display:block;background:#fff;border-radius:7px;padding:2px;box-sizing:border-box}.langs{font-size:14px;display:flex;gap:10px}
 .langs a,.langs span{padding:6px 2px}.langs span{font-weight:700}
 nav.crumbs{font-size:14px;color:var(--muted);margin:4px 0 8px}h1{font-size:26px;line-height:1.25;margin:4px 0 6px}h2{font-size:19px;margin:28px 0 8px}h3{font-size:16px;margin:16px 0 6px}
 .sub{color:var(--muted);margin:0 0 16px}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
@@ -103,11 +103,12 @@ ${alternates}
 <meta property="og:description" content="${esc(o.description)}" />
 <meta property="og:image" content="${SITE}/og.png" />
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
 <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': o.jsonLd }).replace(/</g, '\\u003c')}</script>
 <style>${CSS}</style>
 </head>
 <body>
-<header class="top"><a class="logo" href="/">NowWhat</a><nav class="langs" aria-label="Language">${langs}</nav><a href="/">${esc(T(l, 'checkMine'))}</a></header>
+<header class="top"><a class="logo" href="/"><img src="/logo-mark.png" width="28" height="28" alt="">NowWhat</a><nav class="langs" aria-label="Language">${langs}</nav><a href="/">${esc(T(l, 'checkMine'))}</a></header>
 <main>
 ${o.body}
 ${S[l].englishNote ? `<p class="note">${esc(S[l].englishNote)}</p>` : ''}

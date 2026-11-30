@@ -315,6 +315,10 @@ details.exact p { margin: 0; color: var(--ink-2); }
 .code-card .code { font-size: 24px; line-height: 30px; font-weight: 700; color: var(--ink); text-align: center; word-break: break-all; }
 .check-row { display: flex; align-items: center; gap: 12px; min-height: 48px; font-weight: 500; cursor: pointer; }
 .check-row input { width: 22px; height: 22px; accent-color: var(--brand); }
+/* Sign in with Google: Google draws its own button in .g-btn (height kept so the page does not jump while it loads). */
+.g-btn { display: flex; justify-content: center; min-height: 44px; width: 100%; max-width: 400px; align-self: center; }
+.or-divider { display: flex; align-items: center; gap: 12px; color: var(--ink-3); font-size: 13px; text-transform: lowercase; }
+.or-divider::before, .or-divider::after { content: ''; flex: 1; height: 1px; background: var(--line-2); }
 .account-card .avatar { width: 46px; height: 46px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--aurora); color: #fff;
   font: 700 20px/1 var(--font-head); }
 .btn.danger { background: var(--danger); box-shadow: none; }
@@ -764,6 +768,8 @@ img.person-avatar { object-fit: cover; background: var(--surface-2); }
 @media (prefers-reduced-motion: reduce) { .welcome .demo-cta.pulse { animation: none; } }
 .welcome .lang-tile .soon { display: inline-flex; align-items: center; gap: 4px; min-height: 14px; }
 .btn.outline-white { width: 100%; min-height: 48px; background: transparent; color: #fff; border: 1.5px solid rgba(255, 255, 255, .7); font-weight: 600; }
+.logo-mark { display: block; box-sizing: border-box; background: #fff; object-fit: contain; }
+.welcome .logo-mark { box-shadow: 0 10px 28px -12px rgba(0, 0, 0, .5); }
 .logo-home { display: grid; place-items: center; border-radius: 10px; }
 .logo-home:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
 @media (min-width: 1024px) {

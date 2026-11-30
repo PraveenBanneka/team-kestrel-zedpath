@@ -10,5 +10,5 @@ describe('search pages', () => {
   it('SEO-007 no blocked host appears on any page', () => {
     const { pages } = buildAll(rulebook as unknown as Rulebook);
     for (const p of pages) for (const h of BLOCKED_HOSTS) expect(p.html.includes(h), `${h} on ${p.path}`).toBe(false);
-  });
+  }, 60_000);                                                   // builds all 1,170 pages: slow under a full parallel run
 });

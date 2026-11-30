@@ -16,7 +16,10 @@ import { seoHref } from '../seo-links.ts';
 const tr = t;
 
 export function Logo({ size = 72 }: { size?: number }) {
-  return <img src="/icons/icon.svg" width={size} height={size} alt="" aria-hidden="true" style={{ borderRadius: size * 0.22, display: 'block' }} />;
+  // New logo (Praveen 2026-11-30): navy cap + yellow road, transparent PNG, always on a white rounded tile so the navy
+  // stays visible on the aurora welcome and in dark mode.
+  return <img className="logo-mark" src="/logo-mark.png" width={size} height={size} alt="" aria-hidden="true"
+    style={{ borderRadius: size * 0.22, padding: Math.round(size * 0.08) }} />;
 }
 
 // ---------------------------------------------------------------- Welcome

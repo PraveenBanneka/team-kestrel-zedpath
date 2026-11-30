@@ -38,6 +38,15 @@ relationship RECOVERS_WITH <<identifying>> {
 ACCOUNT -1- RECOVERS_WITH
 RECOVERS_WITH =1= RECOVERY_CODE
 
+entity GOOGLE_LOGIN <<weak>> {
+  GoogleSub
+  LinkedAt
+}
+relationship SIGNS_IN_WITH_GOOGLE <<identifying>> {
+}
+ACCOUNT -1- SIGNS_IN_WITH_GOOGLE
+SIGNS_IN_WITH_GOOGLE =1= GOOGLE_LOGIN
+
 entity SESSION {
   TokenHash <<key>>
   CreatedAt

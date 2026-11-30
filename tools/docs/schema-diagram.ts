@@ -21,8 +21,8 @@ const groups: Record<string, string[]> = {
   'relational-trust-journey': ['fact', 'citation', 'source_document', 'fact_revision', 'account', 'extraction_run', 'candidate_fact',
     'mistake_report', 'route', 'route_private_degree', 'route_job_exam', 'deadline', 'deadline_offering_year', 'push_subscription',
     'push_subscription_deadline'],
-  'relational-accounts': ['password_login', 'session', 'recovery_code', 'student_profile', 'student_subject', 'student_achievement',
-    'student_interest'],
+  'relational-accounts': ['password_login', 'google_login', 'session', 'recovery_code', 'student_profile', 'student_subject',
+    'student_achievement', 'student_interest'],
 };
 const all = new Set(Object.values(groups).flat());
 const missing = tables.filter(t => !all.has(t));

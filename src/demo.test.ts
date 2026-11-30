@@ -9,7 +9,7 @@ import { USERNAME_RE } from '../shared/account.ts';
 
 describe('demo mode', () => {
   it('is off by default (no ?demo=kasun link, or no browser storage)', () => expect(demoOn()).toBe(false));
-  it('TC-159 stays off on the simple site even with the ?demo=kasun link and a remembered flag (accounts off)', () => {
+  it('TC-159 stays off while the demo switch is off, even with accounts on, the ?demo=kasun link and a remembered flag', () => {
     const store = new Map<string, string>([['zedpath.demo', '1']]);
     const g = globalThis as unknown as { location?: unknown; localStorage?: unknown };
     const saved = { location: g.location, localStorage: g.localStorage };

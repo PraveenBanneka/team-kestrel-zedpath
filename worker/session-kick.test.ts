@@ -10,7 +10,7 @@ import { DEMO_CONTACT, DEMO_PROFILE } from '../shared/demo-data.ts';
 import { GROUP_RULES_VERSION } from '../shared/groups.ts';
 // These tests exercise Journey / Groups, which are switched off for users (shared/features.ts): switch them on here.
 vi.mock('../shared/features.ts', async () => ({ ...(await vi.importActual<typeof import('../shared/features.ts')>('../shared/features.ts')),
-  FEATURES: { journey: true, groups: true, accounts: true } }));
+  FEATURES: { journey: true, groups: true, accounts: true, demo: false } }));
 
 
 const key = (s: string) => createHash('sha256').update(s).digest('hex');

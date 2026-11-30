@@ -26,6 +26,7 @@ revision: 0.9 | 23 Oct 2026 | Team Kestrel | Search inside each group of other p
 revision: 0.9 | 23 Oct 2026 | Team Kestrel | CR-013 career-first mode: TC-147 added; 577 passed
 revision: 0.9 | 23 Oct 2026 | Team Kestrel | CR-014 groups for other paths: TC-148 and MIG-030 added, MIG-017/027/028 updated; 582 passed
 revision: 0.9 | 23 Oct 2026 | Team Kestrel | CR-015 scholarships and loans (R103 to R108, checked against their sources): TC-149 to TC-154 added, TC-144 count updated; 604 passed
+revision: 0.9 | 30 Nov 2026 | Team Kestrel | Sign in with Google (server side, off by default): TC-161 to TC-163 added; TC-155 to TC-160 (Ask waiting steps, switched-off parts, demo off, accounts back on) recorded (`worker/google.test.ts`, `worker/google-login.e2e.test.ts`, MIG-033), MIG-006/007/024 extended to `google_login`; security tests for forged, foreign and expired Google tokens, key-fetch failure and linking; 35 new cases
 ---
 
 # Introduction
@@ -233,6 +234,15 @@ Table: Automated test cases
 | TC-152 | No cost or "Free" on a scheme (CR-015) | `worker/scholarships.test.ts` | A scholarship or loan never shows a cost line or "Free"; its amount is shown from its cited notes |
 | TC-153 | Search finds scholarships and loans (CR-015) | `worker/scholarships.test.ts`, `shared/search.test.ts` | Scholarship, Mahapola, bursary, loan, IFSLS, interest free and the Sinhala and Tamil words find the schemes; Sinhala and Tamil vowel signs stay inside a word |
 | TC-154 | Ask corpus includes schemes (CR-015) | `worker/scholarships.test.ts` | A scheme passage carries its notes and what it pays for; a paid route passage carries its ways to pay |
+| TC-155 | Ask waiting steps | `src/ask-thinking.test.ts` | The steps shown while Ask NowWhat works through a question match the server's time limits |
+| TC-156 | Switched-off parts, pinned default (29-30 Nov 2026) | `worker/features.test.ts` | Journey, Groups and the demo are off and accounts on; each part lists its API paths |
+| TC-157 | Switched-off parts answer 404 | `worker/features.test.ts` | Every Journey, Groups and demo endpoint answers 404 with or without a session cookie, and writes nothing |
+| TC-158 | The simple site still works | `worker/features.test.ts` | Health, meta, routes and results answer without an account |
+| TC-159 | Demo prefill stays off | `src/demo.test.ts` | ?demo=kasun and a remembered flag do nothing while the demo switch is off, even with accounts on |
+| TC-160 | Accounts back on, optional (30 Nov 2026) | `worker/features.test.ts` | Salt, sign-up and /me answer again; POST /auth/demo stays 404 with a session and creates no demo account |
+| TC-161 | Google ID-token check (30 Nov 2026) | `worker/google.test.ts` (17) | Tokens signed in-test with a local RSA key: a valid token gives the subject (email offered only when verified); wrong audience or issuer, expired, issued in the future, `nbf` ahead refused, 60 s skew allowed; `alg` none and HS256 refused before any key lookup, missing `kid` refused; tampered payload and forged signature refused; malformed (2 or 4 parts, bad base64url, non-JSON, over 4,096 characters, not a string) and bad subjects refused; a throwing key source never throws; key cache honours max-age, an unknown `kid` refetches once and further unknown kids within 60 s do not, a rotated key is picked up, fetch errors give null and are retried after 60 s, concurrent lookups share one fetch | ZP-DOC-06 Sign in with Google |
+| TC-162 | Google sign-in flows (30 Nov 2026) | `worker/google-login.e2e.test.ts` (17) | On the real migrations: 404 on both routes while the client id is empty; cross-site refused; bad or expired token 401 with the agreed wording; unknown account answers needsSignup and writes nothing; sign-up with username and consent creates account, password_login, google_login, recovery_code and session, stores only the subject (auth_subject opaque, no email); contact optional, validated when sent; second sign-in reaches the same account; username taken 409; same Google account twice is a login, a racing duplicate 409; a Google-only account cannot log in with a password; recovery code sets a password that then works; linking from a password account, then Google sign-in reaches it; a subject used elsewhere or a second Google account 409; demo cannot link (403); linking needs a session and a valid token; DELETE /me cascades and the Google account can sign up afresh; the 11th try a minute is 429 | ZP-DOC-06 Sign in with Google |
+| TC-163 | google_login schema (migration 0015) | `worker/migrations.e2e.test.ts` (MIG-033; MIG-006, MIG-007, MIG-024 extended) | `google_sub` UNIQUE, 1 to 255 printable ASCII characters (empty, spaces, tab, non-ASCII, 256 characters refused); one Google login per account; unknown account refused by the foreign key; exactly the columns account_id, google_sub, linked_at; foreign key ON DELETE CASCADE as documented and cascaded on account deletion | ZP-DOC-05 Google sign-in |
 
 # Security tests
 
@@ -261,6 +271,10 @@ Table: Security tests
 | The next student on a shared phone (lead 7) | Local data tagged with its owner, cleared for another student | TC-138 |
 | Link that spends questions (lead 15), failed log-out shown as success (lead 6) | `#/ask/` only fills the box; log-out failure reported | Inspection and manual check (no automated test) |
 | Unsafe research pages | Page-level fingerprints; check-url tool before fetching; DAT-054 over all data | TC-128 |
+| Forged, foreign or expired Google tokens (30 Nov 2026) | Server-side ID-token check: RS256 pinned (none and HS256 refused), Google's keys, issuer, our client id as audience, expiry with 60 s skew, subject shape; 401 without a write | TC-161, TC-162 |
+| Key-fetch amplification or outage | Google keys cached per isolate (max-age); unknown `kid` refetched at most once a minute; fetch failure answers 401, never 500 | TC-161 |
+| Taking over an account through Google | Never linked by email; a link only from a signed-in session; a subject reaches one account (UNIQUE); demo accounts cannot link; per-subject and per-network limits; cross-site posts refused | TC-162, TC-163 |
+| Google data kept beyond need | Only the subject stored; no email, name or token; deleted with the account | TC-162, TC-163 |
 
 **Security audit run-1 (15 October 2026).** The Cloudflare security-audit skill (37 agents, report kept outside the
 public repository) produced 0 confirmed findings, 17 leads needing validation and 1 rejected lead. Every lead except
@@ -354,6 +368,7 @@ Table: Requirements to test cases
 
 | Requirement area (ZP-DOC-03) | Test cases |
 |---|---|
+| Sign in with Google (product owner's decisions of 30 Nov 2026; not yet in ZP-DOC-03) | TC-161, TC-162, TC-163 |
 | FR-101 to FR-124 (profile, accounts, languages) | TC-101, TC-102, TC-104, TC-108, TC-109, TC-117, TC-107 (FR-122) |
 | FR-125 to FR-132 (demo, owner, deletion purge) | TC-118, TC-132, TC-133, TC-136, TC-137, TC-138; FR-129 and FR-131 by manual check |
 | FR-201 to FR-218 (eligibility, bands, compare) | TC-101, TC-102, TC-103, TC-104, TC-116, TC-126; FR-207, FR-213, FR-216 to FR-218 by manual review |
